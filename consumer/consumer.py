@@ -64,13 +64,19 @@ def load_model():
 
 
 def build_consumer():
+    print("Consumer: preparing Kafka configuration...", flush=True)
+
     kwargs = {
         "bootstrap_servers": BOOTSTRAP_SERVERS,
         "auto_offset_reset": "earliest",
         "enable_auto_commit": False,
         "group_id": "churn-consumer-group",
         "value_deserializer": lambda raw: json.loads(raw.decode("utf-8")),
+        "api_version_auto_timeout_ms": 8000,
+        "request_timeout_ms": 15000,
+        "connections_max_idle_ms": 30000,
     }
+
     if KAFKA_USER and KAFKA_PASS:
         kwargs.update({
             "security_protocol": "SASL_SSL",
@@ -79,25 +85,39 @@ def build_consumer():
             "sasl_plain_password": KAFKA_PASS,
             "ssl_context": ssl.create_default_context(),
         })
-    return KafkaConsumer(TOPIC_NAME, **kwargs)
+
     host, port = BOOTSTRAP_SERVERS.rsplit(":", 1)
 
     try:
+        print(f"Consumer: resolving {host}...", flush=True)
+
         addresses = socket.getaddrinfo(
             host, int(port), type=socket.SOCK_STREAM
         )
-        print("Kafka DNS resolved:", [
-            item[4][0] for item in addresses
-        ])
+
+        print(
+            "Kafka DNS resolved:",
+            [item[4][0] for item in addresses],
+            flush=True
+        )
+
+        print(f"Consumer: testing TCP port {port}...", flush=True)
 
         with socket.create_connection(
             (host, int(port)), timeout=8
         ):
-            print("Kafka TCP connection successful!")
+            print("Kafka TCP connection successful!", flush=True)
 
     except Exception as exc:
-        print("Kafka network diagnostic failed:", repr(exc))
+        print(
+            f"Kafka network diagnostic failed: {exc!r}",
+            flush=True
+        )
+        raise
 
+    print("Consumer: creating KafkaConsumer...", flush=True)
+
+    return KafkaConsumer(TOPIC_NAME, **kwargs)
 def calculate_latency(payload):
     event_time = payload.get("event_created_at")
 
