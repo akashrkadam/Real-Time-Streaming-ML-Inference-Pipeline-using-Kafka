@@ -110,7 +110,7 @@ with tab_batch:
             preview_df = pd.read_csv(uploaded_file)
 
             st.write("### Dataset Preview")
-            st.dataframe(preview_df.head(10), use_container_width=True)
+            st.dataframe(preview_df.head(10), width="stretch")
 
             st.caption(
                 f"Rows: {len(preview_df):,} | "
@@ -211,7 +211,7 @@ with tab_batch:
 
                 st.dataframe(
                     result_df,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True
                 )
 
@@ -338,7 +338,7 @@ with tab_batch:
 
                     st.dataframe(
                         risk_summary,
-                        use_container_width=True
+                        width="stretch"
                     )
 
                     st.caption(
@@ -428,7 +428,7 @@ with tab_batch:
 
                             st.dataframe(
                                 false_negatives,
-                                use_container_width=True,
+                                width="stretch",
                                 hide_index=True
                             )
 
@@ -458,7 +458,7 @@ with tab_batch:
 
                             st.dataframe(
                                 false_positives,
-                                use_container_width=True,
+                                width="stretch",
                                 hide_index=True
                             )
 
@@ -557,7 +557,7 @@ with tab_batch:
                             columns=["Predicted No", "Predicted Yes"]
                         )
 
-                        st.dataframe(cm_df, use_container_width=True)
+                        st.dataframe(cm_df, width="stretch")
 
                         st.caption(
                             f"True Negatives: {tn} | False Positives: {fp} | "
@@ -601,7 +601,7 @@ with tab_batch:
 
                         st.dataframe(
                             report_df.round(4),
-                            use_container_width=True
+                            width="stretch"
                         )
 
                     else:
@@ -652,7 +652,7 @@ with tab_batch:
                                         "created_at"
                                     ]
                                 ],
-                                use_container_width=True,
+                                width="stretch",
                                 hide_index=True
                             )
 
@@ -826,7 +826,7 @@ with tab_batch:
 
                                 st.dataframe(
                                     comparison_df.round(4),
-                                    use_container_width=True,
+                                    width="stretch",
                                     hide_index=True
                                 )
 
@@ -884,7 +884,7 @@ with tab_batch:
 
                                     st.dataframe(
                                         detail_df,
-                                        use_container_width=True,
+                                        width="stretch",
                                         hide_index=True
                                     )
 
@@ -1254,7 +1254,7 @@ with tab_stream:
             if not recent_df.empty:
                 st.dataframe(
                     recent_df,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True
                 )
             else:
@@ -1369,7 +1369,7 @@ with tab_stream:
                 if not failures_df.empty:
                     st.dataframe(
                         failures_df,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True
                     )
                 else:
@@ -1385,7 +1385,7 @@ with tab_stream:
             if not recent_metrics_df.empty:
                 st.dataframe(
                     recent_metrics_df,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True
                 )
             else:
@@ -1510,7 +1510,7 @@ with tab_stream:
 
                     st.dataframe(
                         display_df.round(2),
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True
                     )
 
@@ -1561,7 +1561,7 @@ with tab_stream:
 
                     st.dataframe(
                         tests_display,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True
                     )
 
@@ -1590,7 +1590,7 @@ with tab_stream:
                 if not numerical_df.empty:
                     st.dataframe(
                         numerical_df.round(3),
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True
                     )
 
