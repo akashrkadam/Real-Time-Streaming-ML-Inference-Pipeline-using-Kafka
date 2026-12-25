@@ -107,7 +107,7 @@ def debug_kafka():
             sasl_plain_username=KAFKA_USER,
             sasl_plain_password=KAFKA_PASS,
             ssl_context=ssl.create_default_context(),
-            api_version_auto_timeout_ms=10000,
+            
             request_timeout_ms=10000,
         )
 

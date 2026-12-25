@@ -6,7 +6,7 @@ pandas
 numpy
 scikit-learn==1.5.0
 joblib
-kafka-python
+kafka-python==2.2.15
 streamlit-autorefresh
 SQLAlchemy>=2.0,<3.0
 psycopg[binary]>=3.2,<4.0

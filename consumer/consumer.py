@@ -72,7 +72,7 @@ def build_consumer():
         "enable_auto_commit": False,
         "group_id": "churn-consumer-group",
         "value_deserializer": lambda raw: json.loads(raw.decode("utf-8")),
-        "api_version_auto_timeout_ms": 8000,
+        
         "request_timeout_ms": 15000,
         "connections_max_idle_ms": 30000,
     }
