@@ -59,7 +59,9 @@ def get_kafka_producer():
     }
 
     if KAFKA_USER and KAFKA_PASS:
-        context = ssl.create_default_context()
+        context = ssl.create_default_context(
+            cafile=os.getenv("KAFKA_CA_PATH", "cert/ca.pem")
+        )
         kafka_kwargs.update({
             "security_protocol": "SASL_SSL",
             "sasl_mechanism": "SCRAM-SHA-256",
@@ -106,7 +108,9 @@ def debug_kafka():
             sasl_mechanism="SCRAM-SHA-256",
             sasl_plain_username=KAFKA_USER,
             sasl_plain_password=KAFKA_PASS,
-            ssl_context=ssl.create_default_context(),
+            ssl_context=ssl.create_default_context(
+                cafile=os.getenv("KAFKA_CA_PATH", "cert/ca.pem")
+            ),
             
             request_timeout_ms=10000,
         )

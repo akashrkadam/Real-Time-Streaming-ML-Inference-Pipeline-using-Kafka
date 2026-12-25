@@ -83,7 +83,9 @@ def build_consumer():
             "sasl_mechanism": "SCRAM-SHA-256",
             "sasl_plain_username": KAFKA_USER,
             "sasl_plain_password": KAFKA_PASS,
-            "ssl_context": ssl.create_default_context(),
+            "ssl_context": ssl.create_default_context(
+                cafile=os.getenv("KAFKA_CA_PATH", "cert/ca.pem")
+            ),
         })
 
     host, port = BOOTSTRAP_SERVERS.rsplit(":", 1)
