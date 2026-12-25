@@ -3,6 +3,7 @@ import json
 import os
 import pickle
 import ssl
+import socket
 import time
 import uuid
 from datetime import datetime, timezone
@@ -79,6 +80,23 @@ def build_consumer():
             "ssl_context": ssl.create_default_context(),
         })
     return KafkaConsumer(TOPIC_NAME, **kwargs)
+    host, port = BOOTSTRAP_SERVERS.rsplit(":", 1)
+
+    try:
+        addresses = socket.getaddrinfo(
+            host, int(port), type=socket.SOCK_STREAM
+        )
+        print("Kafka DNS resolved:", [
+            item[4][0] for item in addresses
+        ])
+
+        with socket.create_connection(
+            (host, int(port)), timeout=8
+        ):
+            print("Kafka TCP connection successful!")
+
+    except Exception as exc:
+        print("Kafka network diagnostic failed:", repr(exc))
 
 def calculate_latency(payload):
     event_time = payload.get("event_created_at")
