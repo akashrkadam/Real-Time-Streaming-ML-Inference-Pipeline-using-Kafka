@@ -1,10 +1,26 @@
 #!/bin/bash
 
-# 1. Start the Background ML Consumer
-python -m consumer.consumer &
+cd /app
+export PYTHONPATH=/app
+export PYTHONUNBUFFERED=1
 
-# 2. Start the FastAPI Backend on local port 8000
+echo "===== STARTING KAFKA CONSUMER ====="
+python -u -m consumer.consumer &
+CONSUMER_PID=$!
+echo "Consumer process PID: $CONSUMER_PID"
+
+sleep 3
+
+if kill -0 "$CONSUMER_PID" 2>/dev/null; then
+    echo "Consumer process is running."
+else
+    echo "ERROR: Consumer process exited during startup."
+fi
+
+echo "===== STARTING FASTAPI ====="
 uvicorn backend.main:app --host=127.0.0.1 --port=8000 &
 
-# 3. Start Streamlit using explicit assignments to prevent parameter shifts
-streamlit run frontend/streamlit_app.py --server.port=${PORT:-8501} --server.address=0.0.0.0
+echo "===== STARTING STREAMLIT ====="
+exec streamlit run frontend/streamlit_app.py \
+    --server.port="${PORT:-8501}" \
+    --server.address=0.0.0.0
