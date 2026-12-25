@@ -15,6 +15,7 @@ from kafka import KafkaProducer
 import json
 import time
 import uuid
+import socket
 from backend.database.models import (
     Prediction,
     CustomerRecord,
@@ -77,6 +78,52 @@ def get_kafka_producer():
             status_code=503,
             detail="Kafka is unavailable. Batch prediction remains available."
         ) from exc
+
+@app.get("/debug/kafka")
+def debug_kafka():
+    result = {
+        "bootstrap_server": BOOTSTRAP_SERVERS,
+        "username_configured": bool(KAFKA_USER),
+        "password_configured": bool(KAFKA_PASS),
+    }
+
+    try:
+        host, port = BOOTSTRAP_SERVERS.rsplit(":", 1)
+        port = int(port)
+
+        result["dns"] = socket.gethostbyname_ex(host)[2]
+
+        with socket.create_connection((host, port), timeout=10):
+            result["tcp"] = "SUCCESS"
+
+        if not KAFKA_USER or not KAFKA_PASS:
+            result["kafka"] = "Credentials missing"
+            return result
+
+        test_producer = KafkaProducer(
+            bootstrap_servers=BOOTSTRAP_SERVERS,
+            security_protocol="SASL_SSL",
+            sasl_mechanism="SCRAM-SHA-256",
+            sasl_plain_username=KAFKA_USER,
+            sasl_plain_password=KAFKA_PASS,
+            ssl_context=ssl.create_default_context(),
+            api_version_auto_timeout_ms=10000,
+            request_timeout_ms=10000,
+        )
+
+        try:
+            partitions = test_producer.partitions_for(TOPIC_NAME)
+            result["kafka"] = "SUCCESS"
+            result["topic_partitions"] = (
+                sorted(partitions) if partitions else []
+            )
+        finally:
+            test_producer.close(timeout=5)
+
+    except Exception as exc:
+        result["error"] = f"{type(exc).__name__}: {str(exc)}"
+
+    return result
 
 # ---------------- Schema ---------------- #
 
