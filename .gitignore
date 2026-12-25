@@ -1,0 +1,39 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated results
+results/*
+!results/.gitkeep
+
+# Local datasets
+data/*.csv
+
+# Streamlit cache
+.streamlit/
+
+# Logs and build files
+*.log
+build/
+dist/

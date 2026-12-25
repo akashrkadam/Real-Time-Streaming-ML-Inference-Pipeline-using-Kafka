@@ -1,0 +1,21 @@
+customerID,gender,SeniorCitizen,Partner,Dependents,tenure,PhoneService,MultipleLines,InternetService,OnlineSecurity,OnlineBackup,DeviceProtection,TechSupport,StreamingTV,StreamingMovies,Contract,PaperlessBilling,PaymentMethod,MonthlyCharges,TotalCharges,Churn
+DEMO-0001,Female,0,Yes,No,2,Yes,No phone service,DSL,No,Yes,No,No,No,No,Month-to-month,Yes,Electronic check,53.85,108.15,Yes
+DEMO-0002,Male,0,No,No,45,Yes,Yes,Fiber optic,Yes,No,Yes,No,Yes,Yes,One year,Yes,Credit card (automatic),89.1,3975.2,No
+DEMO-0003,Female,1,No,No,8,Yes,No,Fiber optic,No,No,No,No,Yes,No,Month-to-month,Yes,Electronic check,95.3,753.1,Yes
+DEMO-0004,Male,0,Yes,Yes,62,Yes,Yes,DSL,Yes,Yes,Yes,Yes,No,No,Two year,No,Bank transfer (automatic),64.75,4025.5,No
+DEMO-0005,Female,0,No,Yes,15,Yes,No,No,No internet service,No internet service,No internet service,No internet service,No internet service,No internet service,Month-to-month,Yes,Mailed check,20.15,310.4,No
+DEMO-0006,Male,0,No,No,1,Yes,No,Fiber optic,No,No,No,No,No,No,Month-to-month,Yes,Electronic check,85.7,85.7,Yes
+DEMO-0007,Female,0,Yes,Yes,36,Yes,Yes,DSL,Yes,No,Yes,Yes,No,No,One year,No,Credit card (automatic),59.8,2145.6,No
+DEMO-0008,Male,1,Yes,No,5,Yes,Yes,Fiber optic,No,Yes,No,No,Yes,Yes,Month-to-month,Yes,Electronic check,104.25,512.3,Yes
+DEMO-0009,Female,0,No,No,70,Yes,No,No,No internet service,No internet service,No internet service,No internet service,No internet service,No internet service,Two year,No,Mailed check,19.95,1397.5,No
+DEMO-0010,Male,0,Yes,No,24,Yes,Yes,Fiber optic,Yes,Yes,No,Yes,Yes,Yes,Month-to-month,Yes,Bank transfer (automatic),99.65,2380.1,No
+DEMO-0011,Female,0,No,No,11,Yes,No,DSL,No,No,No,Yes,No,No,Month-to-month,No,Electronic check,55.2,612.8,Yes
+DEMO-0012,Male,0,Yes,Yes,58,Yes,Yes,Fiber optic,Yes,Yes,Yes,Yes,Yes,Yes,Two year,Yes,Credit card (automatic),108.4,6278.6,No
+DEMO-0013,Female,0,No,Yes,31,Yes,No,DSL,Yes,No,No,Yes,No,No,One year,Yes,Bank transfer (automatic),61.35,1902.0,No
+DEMO-0014,Male,1,No,No,3,Yes,No,Fiber optic,No,No,No,No,No,No,Month-to-month,Yes,Electronic check,79.9,240.5,Yes
+DEMO-0015,Female,0,Yes,No,49,Yes,Yes,DSL,Yes,Yes,Yes,No,Yes,No,Two year,No,Mailed check,72.15,3518.25,No
+DEMO-0016,Male,0,No,No,18,Yes,No,Fiber optic,No,Yes,No,No,Yes,Yes,Month-to-month,Yes,Electronic check,91.75,1648.2,Yes
+DEMO-0017,Female,0,Yes,Yes,66,Yes,Yes,No,No internet service,No internet service,No internet service,No internet service,No internet service,No internet service,Two year,No,Credit card (automatic),25.4,1652.0,No
+DEMO-0018,Male,0,No,No,29,Yes,No,DSL,No,Yes,Yes,No,No,Yes,One year,Yes,Bank transfer (automatic),68.9,1988.75,No
+DEMO-0019,Female,1,No,No,7,Yes,Yes,Fiber optic,No,No,No,No,Yes,No,Month-to-month,Yes,Electronic check,97.6,684.2,Yes
+DEMO-0020,Male,0,Yes,No,40,Yes,Yes,DSL,Yes,Yes,No,Yes,No,No,One year,No,Mailed check,63.25,2521.4,No

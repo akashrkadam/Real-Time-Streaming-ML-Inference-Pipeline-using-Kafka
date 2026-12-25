@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+streamlit
+requests
+pandas
+numpy
+scikit-learn==1.5.0
+joblib
+kafka-python
+streamlit-autorefresh
+SQLAlchemy>=2.0,<3.0
+psycopg[binary]>=3.2,<4.0
+Alembic>=1.14,<2.0
+python-multipart>=0.0.9,<1.0
