@@ -9,7 +9,7 @@ from decimal import Decimal
 from functools import lru_cache
 
 import pandas as pd
-from sqlalchemy import select, update
+from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
 from backend.database.models import (
@@ -148,24 +148,24 @@ def _get_active_model_version(db: Session) -> ModelVersion:
     return version
 
 
+
 def run_batch_prediction(db: Session, filename: str, csv_bytes: bytes) -> dict:
     if len(csv_bytes) > MAX_UPLOAD_BYTES:
         raise ValueError("CSV exceeds the 20 MB upload limit.")
 
-    features, customer_ids, actual_churn, has_actual_labels = _prepare_dataframe(csv_bytes)
+    features, customer_ids, actual_churn, has_actual_labels = (
+        _prepare_dataframe(csv_bytes)
+    )
+
     model = load_model()
 
-    predicted_classes = [str(value) for value in model.predict(features)]
-    classes = [str(value) for value in model.classes_]
-    if "Yes" not in classes:
-        raise ValueError(f"Loaded model does not contain a Yes class: {classes}")
-    churn_probabilities = model.predict_proba(features)[:, classes.index("Yes")]
-
     batch_uuid = uuid.uuid4()
+    total_records = len(features)
+
     batch = PredictionBatch(
         batch_id=batch_uuid,
         filename=filename[:255],
-        total_records=len(features),
+        total_records=total_records,
         processed_records=0,
         failed_records=0,
         status="processing",
@@ -174,50 +174,96 @@ def run_batch_prediction(db: Session, filename: str, csv_bytes: bytes) -> dict:
     db.flush()
 
     model_version = _get_active_model_version(db)
-    records = []
-    predictions = []
+    model_version_id = model_version.model_version_id
 
-    for index, (_, row) in enumerate(features.iterrows(), start=1):
-        values = {
-            "record_id": uuid.uuid4(),
-            "customer_id": customer_ids[index - 1],
-            "batch_id": batch_uuid,
-            "source": "batch",
-            "event_id": f"batch-{batch_uuid}-{index}",
-            "row_number": index + 1,  # Header is CSV row 1.
-            "actual_churn": actual_churn[index - 1],
-        }
-        for feature in FEATURE_ORDER:
-            db_column = DB_FIELD_MAP.get(feature, feature.lower())
-            value = row[feature]
-            if feature in ("MonthlyCharges", "TotalCharges"):
-                value = Decimal(str(round(float(value), 2)))
-            values[db_column] = value
+    chunk_size = 500
+    yes_count = 0
+    processed_count = 0
+    classes = [str(value) for value in model.classes_]
 
-        record = CustomerRecord(**values)
-        records.append(record)
-        predictions.append(Prediction(
-            record_id=record.record_id,
-            model_version_id=model_version.model_version_id,
-            predicted_class=predicted_classes[index - 1],
-            churn_probability=Decimal(str(round(float(churn_probabilities[index - 1]), 5))),
-        ))
+    if "Yes" not in classes:
+        raise ValueError(
+            f"Loaded model does not contain a Yes class: {classes}"
+        )
 
-    db.add_all(records)
-    db.add_all(predictions)
-    batch.processed_records = len(records)
+    yes_index = classes.index("Yes")
+
+    for start in range(0, total_records, chunk_size):
+        end = min(start + chunk_size, total_records)
+
+        chunk = features.iloc[start:end]
+        predicted_classes = model.predict(chunk)
+        probabilities = model.predict_proba(chunk)[:, yes_index]
+
+        customer_rows = []
+        prediction_rows = []
+
+        for offset, values in enumerate(
+            chunk.itertuples(index=False, name=None)
+        ):
+            row_index = start + offset
+            row_number = row_index + 2
+
+            record_id = uuid.uuid4()
+
+            record = {
+                "record_id": record_id,
+                "customer_id": customer_ids[row_index],
+                "batch_id": batch_uuid,
+                "source": "batch",
+                "event_id": f"batch-{batch_uuid}-{row_number - 1}",
+                "row_number": row_number,
+                "actual_churn": actual_churn[row_index],
+            }
+
+            for feature, value in zip(FEATURE_ORDER, values):
+                db_column = DB_FIELD_MAP.get(
+                    feature, feature.lower()
+                )
+
+                if feature in ("MonthlyCharges", "TotalCharges"):
+                    value = Decimal(str(round(float(value), 2)))
+
+                record[db_column] = value
+
+            customer_rows.append(record)
+
+            prediction_rows.append({
+                "prediction_id": uuid.uuid4(),
+                "record_id": record_id,
+                "model_version_id": model_version_id,
+                "predicted_class": str(predicted_classes[offset]),
+                "churn_probability": Decimal(
+                    str(round(float(probabilities[offset]), 5))
+                ),
+            })
+
+        # Insert parent records before dependent predictions.
+        db.execute(insert(CustomerRecord), customer_rows)
+        db.execute(insert(Prediction), prediction_rows)
+
+        yes_count += sum(
+            str(value) == "Yes" for value in predicted_classes
+        )
+        processed_count += len(customer_rows)
+
+        # Release chunk-specific objects before processing the next chunk.
+        del customer_rows, prediction_rows
+        del predicted_classes, probabilities, chunk
+
+    batch.processed_records = processed_count
     batch.status = "completed"
+
     db.flush()
 
-    yes_count = sum(value == "Yes" for value in predicted_classes)
     return {
         "status": "success",
         "batch_id": str(batch_uuid),
         "filename": filename,
-        "total_records": len(features),
-        "processed_records": len(records),
+        "total_records": total_records,
+        "processed_records": processed_count,
         "failed_records": 0,
         "predicted_churn": yes_count,
-        "predicted_non_churn": len(records) - yes_count,
+        "predicted_non_churn": processed_count - yes_count,
         "actual_labels_included": has_actual_labels,
     }
