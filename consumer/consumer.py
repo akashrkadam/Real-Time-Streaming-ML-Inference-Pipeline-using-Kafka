@@ -1,6 +1,9 @@
 """Consume Kafka customer events, run inference, and persist results in PostgreSQL."""
 import json
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 import pickle
 import ssl
 import socket

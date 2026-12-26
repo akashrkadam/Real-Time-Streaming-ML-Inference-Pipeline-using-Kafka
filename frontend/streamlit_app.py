@@ -1,4 +1,4 @@
-
+﻿import tempfile
 import os
 import requests
 import pandas as pd
@@ -107,13 +107,14 @@ with tab_batch:
 
     if uploaded_file is not None:
         try:
-            preview_df = pd.read_csv(uploaded_file)
+            uploaded_file.seek(0)
+            preview_df = pd.read_csv(uploaded_file, nrows=10)
 
             st.write("### Dataset Preview")
-            st.dataframe(preview_df.head(10), width="stretch")
+            st.dataframe(preview_df.head(10), use_container_width=True)
 
             st.caption(
-                f"Rows: {len(preview_df):,} | "
+                f"Showing first 10 rows | "
                 f"Columns: {len(preview_df.columns)}"
             )
 
@@ -126,7 +127,7 @@ with tab_batch:
                         files={
                             "file": (
                                 uploaded_file.name,
-                                uploaded_file.getvalue(),
+                                uploaded_file,
                                 "text/csv"
                             )
                         },
@@ -211,7 +212,7 @@ with tab_batch:
 
                 st.dataframe(
                     result_df,
-                    width="stretch",
+                    use_container_width=True,
                     hide_index=True
                 )
 
@@ -338,7 +339,7 @@ with tab_batch:
 
                     st.dataframe(
                         risk_summary,
-                        width="stretch"
+                        use_container_width=True
                     )
 
                     st.caption(
@@ -428,7 +429,7 @@ with tab_batch:
 
                             st.dataframe(
                                 false_negatives,
-                                width="stretch",
+                                use_container_width=True,
                                 hide_index=True
                             )
 
@@ -458,7 +459,7 @@ with tab_batch:
 
                             st.dataframe(
                                 false_positives,
-                                width="stretch",
+                                use_container_width=True,
                                 hide_index=True
                             )
 
@@ -557,7 +558,7 @@ with tab_batch:
                             columns=["Predicted No", "Predicted Yes"]
                         )
 
-                        st.dataframe(cm_df, width="stretch")
+                        st.dataframe(cm_df, use_container_width=True)
 
                         st.caption(
                             f"True Negatives: {tn} | False Positives: {fp} | "
@@ -601,7 +602,7 @@ with tab_batch:
 
                         st.dataframe(
                             report_df.round(4),
-                            width="stretch"
+                            use_container_width=True
                         )
 
                     else:
@@ -615,310 +616,327 @@ with tab_batch:
 
                 
                 # ============================================================
-                # BATCH HISTORY & HISTORICAL ANALYTICS
-                # ============================================================
+    # BATCH HISTORY & HISTORICAL ANALYTICS
+    # ============================================================
 
-                st.divider()
-                st.header("Batch History & Historical Analytics")
+    st.divider()
+    st.header("Batch History & Historical Analytics")
 
-                try:
-                    history_response = requests.get(
-                        f"{API_BASE_URL}/batches",
-                        timeout=30
+    try:
+        history_response = requests.get(
+            f"{API_BASE_URL}/batches",
+            timeout=30
+        )
+
+        if history_response.ok:
+
+            history = history_response.json().get("batches", [])
+
+            if history:
+
+                history_df = pd.DataFrame(history)
+
+                st.subheader("Batch History")
+
+                st.caption(
+                    f"Total historical batches: {len(history_df)}"
+                )
+
+                st.dataframe(
+                    history_df[
+                        [
+                            "filename",
+                            "total_records",
+                            "processed_records",
+                            "failed_records",
+                            "status",
+                            "created_at"
+                        ]
+                    ],
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                # Select batches for comparison
+                batch_options = {}
+
+                for batch in history:
+                    batch_id = batch["batch_id"]
+                    label = (
+                        f"{batch['filename']} "
+                        f"[{batch_id[:8]}]"
+                    )
+                    batch_options[label] = batch
+
+                labels = list(batch_options.keys())
+
+                selected_labels = st.multiselect(
+                    "Select batches to compare",
+                    options=labels,
+                    default=labels[:min(5, len(labels))],
+                    key="historical_batch_selection"
+                )
+
+
+                comparison_rows = []
+                trend_rows = []
+                batch_frames = {}
+
+                for label in selected_labels:
+
+                    batch = batch_options[label]
+                    batch_id = batch["batch_id"]
+
+                    analytics_response = requests.get(
+                        f"{API_BASE_URL}/batches/{batch_id}/analytics",
+                        timeout=60
                     )
 
-                    if history_response.ok:
+                    if not analytics_response.ok:
+                        st.warning(
+                            f"Could not retrieve analytics for {label}: "
+                            f"{analytics_response.status_code}"
+                        )
+                        continue
 
-                        history = history_response.json().get("batches", [])
+                    analytics = analytics_response.json()
 
-                        if history:
+                    if analytics.get("status") != "success":
+                        st.warning(f"Invalid analytics response for {label}")
+                        continue
 
-                            history_df = pd.DataFrame(history)
+                    metrics = analytics.get("metrics", {})
 
-                            st.subheader("Batch History")
+                    comparison_rows.append({
+                        "Batch": label,
+                        "Records": analytics.get("total_records", 0),
+                        "Evaluated Records": analytics.get("evaluated_records", 0),
+                        "Accuracy": metrics.get("Accuracy"),
+                        "Precision": metrics.get("Precision"),
+                        "Recall": metrics.get("Recall"),
+                        "F1-Score": metrics.get("F1-Score"),
+                        "Specificity": metrics.get("Specificity"),
+                        "ROC-AUC": metrics.get("ROC-AUC"),
+                    })
 
-                            st.caption(
-                                f"Total historical batches: {len(history_df)}"
-                            )
+                    trend_rows.append({
+                        "Batch": label,
+                        "Batch Date": batch["created_at"],
+                        "Actual Churn Rate": analytics.get("actual_churn_rate"),
+                        "Predicted Churn Rate": analytics.get("predicted_churn_rate"),
+                    })
 
-                            st.dataframe(
-                                history_df[
-                                    [
-                                        "filename",
-                                        "total_records",
-                                        "processed_records",
-                                        "failed_records",
-                                        "status",
-                                        "created_at"
-                                    ]
-                                ],
-                                width="stretch",
-                                hide_index=True
-                            )
 
-                            # Select batches for comparison
-                            batch_options = {}
+                # Batch comparison
+                if comparison_rows:
 
-                            for batch in history:
-                                batch_id = batch["batch_id"]
-                                label = (
-                                    f"{batch['filename']} "
-                                    f"[{batch_id[:8]}]"
-                                )
-                                batch_options[label] = batch
+                    st.divider()
+                    st.subheader("Batch Performance Comparison")
 
-                            labels = list(batch_options.keys())
+                    comparison_df = pd.DataFrame(comparison_rows)
 
-                            selected_labels = st.multiselect(
-                                "Select batches to compare",
-                                options=labels,
-                                default=labels[:min(5, len(labels))],
-                                key="historical_batch_selection"
-                            )
+                    st.dataframe(
+                        comparison_df.round(4),
+                         use_container_width=True,
+                        hide_index=True
+                    )
 
-                            comparison_rows = []
-                            trend_rows = []
-                            batch_frames = {}
+                    st.caption(
+                        "Performance metrics are calculated only for "
+                        "records with valid actual churn labels."
+                    )
 
-                            for label in selected_labels:
+                    # Performance trends
+                    trend_df = pd.DataFrame(trend_rows)
 
-                                batch = batch_options[label]
-                                batch_id = batch["batch_id"]
+                    trend_df["Batch Date"] = pd.to_datetime(
+                        trend_df["Batch Date"],
+                        errors="coerce",
+                        utc=True
+                    )
 
-                                details_response = requests.get(
-                                    f"{API_BASE_URL}/batches/{batch_id}/results",
-                                    timeout=60
-                                )
+                    trend_df = trend_df.dropna(
+                        subset=["Batch Date"]
+                    ).sort_values("Batch Date")
 
-                                if not details_response.ok:
-                                    st.warning(
-                                        f"Could not retrieve results for {label}"
-                                    )
-                                    continue
+                    st.divider()
+                    st.subheader("Historical Churn Trends")
 
-                                records = details_response.json().get(
-                                    "results", []
-                                )
+                    if not trend_df.empty:
 
-                                if not records:
-                                    continue
+                        st.write("Actual vs Predicted Churn Rate")
 
-                                df = pd.DataFrame(records)
-                                batch_frames[label] = df
-
-                                df["predicted_churn"] = (
-                                    df["predicted_churn"].astype(str).str.strip()
-                                )
-
-                                df["churn_probability"] = pd.to_numeric(
-                                    df["churn_probability"],
-                                    errors="coerce"
-                                )
-
-                                predicted_rate = (
-                                    df["predicted_churn"].eq("Yes").mean() * 100
-                                )
-
-                                actual_rate = None
-
-                                evaluation_df = df.dropna(
-                                    subset=["actual_churn"]
-                                ).copy()
-
-                                evaluation_df["actual_churn"] = (
-                                    evaluation_df["actual_churn"]
-                                    .astype(str).str.strip()
-                                )
-
-                                evaluation_df = evaluation_df[
-                                    evaluation_df["actual_churn"].isin(["Yes", "No"])
-                                    & evaluation_df["predicted_churn"].isin(["Yes", "No"])
+                        st.line_chart(
+                            trend_df.set_index("Batch Date")[
+                                [
+                                    "Actual Churn Rate",
+                                    "Predicted Churn Rate"
                                 ]
+                            ]
+                        )
+                    # Individual historical batch inspection
+                    st.divider()
+                    st.subheader("Historical Batch Inspection")
 
-                                metrics = {
-                                    "Accuracy": None,
-                                    "Precision": None,
-                                    "Recall": None,
-                                    "F1-Score": None,
-                                    "Specificity": None,
-                                    "ROC-AUC": None
-                                }
+                    if selected_labels:
 
-                                if not evaluation_df.empty:
-
-                                    y_true = evaluation_df["actual_churn"]
-                                    y_pred = evaluation_df["predicted_churn"]
-
-                                    actual_rate = (
-                                        y_true.eq("Yes").mean() * 100
-                                    )
-
-                                    metrics["Accuracy"] = accuracy_score(
-                                        y_true, y_pred
-                                    )
-
-                                    metrics["Precision"] = precision_score(
-                                        y_true, y_pred,
-                                        pos_label="Yes",
-                                        zero_division=0
-                                    )
-
-                                    metrics["Recall"] = recall_score(
-                                        y_true, y_pred,
-                                        pos_label="Yes",
-                                        zero_division=0
-                                    )
-
-                                    metrics["F1-Score"] = f1_score(
-                                        y_true, y_pred,
-                                        pos_label="Yes",
-                                        zero_division=0
-                                    )
-
-                                    tn, fp, fn, tp = confusion_matrix(
-                                        y_true,
-                                        y_pred,
-                                        labels=["No", "Yes"]
-                                    ).ravel()
-
-                                    metrics["Specificity"] = (
-                                        tn / (tn + fp) if (tn + fp) else 0
-                                    )
-
-                                    probabilities = (
-                                        evaluation_df["churn_probability"] / 100
-                                    )
-
-                                    valid = probabilities.notna()
-
-                                    if (
-                                        y_true.nunique() == 2
-                                        and valid.sum() > 0
-                                    ):
-                                        metrics["ROC-AUC"] = roc_auc_score(
-                                            y_true[valid].map(
-                                                {"No": 0, "Yes": 1}
-                                            ),
-                                            probabilities[valid]
-                                        )
-
-                                comparison_rows.append({
-                                    "Batch": label,
-                                    "Records": len(df),
-                                    "Evaluated Records": len(evaluation_df),
-                                    **metrics
-                                })
-
-                                trend_rows.append({
-                                    "Batch": label,
-                                    "Batch Date": batch["created_at"],
-                                    "Actual Churn Rate": actual_rate,
-                                    "Predicted Churn Rate": predicted_rate
-                                })
-
-                            # Batch comparison
-                            if comparison_rows:
-
-                                st.divider()
-                                st.subheader("Batch Performance Comparison")
-
-                                comparison_df = pd.DataFrame(comparison_rows)
-
-                                st.dataframe(
-                                    comparison_df.round(4),
-                                    width="stretch",
-                                    hide_index=True
-                                )
-
-                                st.caption(
-                                    "Performance metrics are calculated only for "
-                                    "records with valid actual churn labels."
-                                )
-
-                                # Performance trends
-                                trend_df = pd.DataFrame(trend_rows)
-
-                                trend_df["Batch Date"] = pd.to_datetime(
-                                    trend_df["Batch Date"],
-                                    errors="coerce",
-                                    utc=True
-                                )
-
-                                trend_df = trend_df.dropna(
-                                    subset=["Batch Date"]
-                                ).sort_values("Batch Date")
-
-                                st.divider()
-                                st.subheader("Historical Churn Trends")
-
-                                if not trend_df.empty:
-
-                                    st.write("Actual vs Predicted Churn Rate")
-
-                                    st.line_chart(
-                                        trend_df.set_index("Batch Date")[
-                                            [
-                                                "Actual Churn Rate",
-                                                "Predicted Churn Rate"
-                                            ]
-                                        ]
-                                    )
-
-                                # Individual historical batch inspection
-                                st.divider()
-                                st.subheader("Historical Batch Inspection")
-
-                                if batch_frames:
-
-                                    detail_label = st.selectbox(
-                                        "Choose a batch to inspect",
-                                        options=list(batch_frames.keys()),
-                                        key="historical_batch_detail"
-                                    )
-
-                                    detail_df = batch_frames[detail_label]
-
-                                    st.caption(
-                                        f"Records retrieved: {len(detail_df):,}"
-                                    )
-
-                                    st.dataframe(
-                                        detail_df,
-                                        width="stretch",
-                                        hide_index=True
-                                    )
-
-                                    historical_csv = detail_df.to_csv(
-                                        index=False
-                                    ).encode("utf-8")
-
-                                    st.download_button(
-                                        "Download Historical Batch CSV",
-                                        data=historical_csv,
-                                        file_name="historical_batch_predictions.csv",
-                                        mime="text/csv",
-                                        key="download_historical_batch"
-                                    )
-
-                            else:
-                                st.info(
-                                    "Select at least one batch with available results."
-                                )
-
-                        else:
-                            st.info("No historical batches found yet.")
-
-                    else:
-                        st.error(
-                            f"Could not retrieve batch history: "
-                            f"{history_response.status_code}"
+                        detail_label = st.selectbox(
+                            "Choose a batch to inspect",
+                            options=selected_labels,
+                            key="historical_batch_detail"
                         )
 
-                except requests.RequestException as e:
-                    st.error(f"Historical analytics API error: {e}")
+                        detail_batch = batch_options[detail_label]
+                        detail_batch_id = detail_batch["batch_id"]
 
-                except Exception as e:
-                    st.error(f"Historical analytics error: {e}")
+                        page_size = 100
+
+                        total_detail_records = int(
+                            detail_batch.get("processed_records", 0)
+                        )
+
+                        total_pages = max(
+                            1,
+                            (total_detail_records + page_size - 1) // page_size
+                        )
+
+                        page_number = st.number_input(
+                            "Page",
+                            min_value=1,
+                            max_value=total_pages,
+                            value=1,
+                            step=1,
+                            key=f"historical_page_{detail_batch_id}"
+                        )
+
+                        offset = (page_number - 1) * page_size
+
+                        details_response = requests.get(
+                            f"{API_BASE_URL}/batches/{detail_batch_id}/results",
+                            params={
+                                "limit": page_size,
+                                "offset": offset
+                            },
+                            timeout=60
+                        )
+
+                        if details_response.ok:
+
+                            details = details_response.json()
+                            detail_records = details.get("results", [])
+
+                            st.caption(
+                                f"Showing records {offset + 1:,}–"
+                                f"{offset + len(detail_records):,} "
+                                f"of {details.get('total_records', 0):,}"
+                            )
+
+                            if detail_records:
+                                detail_df = pd.DataFrame(detail_records)
+
+                                st.dataframe(
+                                    detail_df,
+                                     use_container_width=True,
+                                    hide_index=True
+                                )
+                            else:
+                                st.info("No records available on this page.")
+
+                            st.caption(
+                                "Use the paginated table to inspect records. "
+                                "CSV export will be handled separately."
+                            )
+
+                        else:
+                            st.error(
+                                f"Could not retrieve batch details: "
+                                f"{details_response.status_code}"
+                            )
+
+                       # Stream historical CSV export to a temporary file
+                        if st.button(
+                            "Prepare Historical Batch CSV",
+                            key="prepare_historical_batch_csv"
+                        ):
+                            export_url = (
+                                f"{API_BASE_URL}/batches/"
+                                f"{detail_batch_id}/export"
+                            )
+
+                            try:
+                                with requests.get(
+                                    export_url,
+                                    stream=True,
+                                    timeout=120
+                                ) as response:
+                                    response.raise_for_status()
+
+                                    with tempfile.NamedTemporaryFile(
+                                        mode="wb",
+                                        suffix=".csv",
+                                        delete=False
+                                    ) as temp_file:
+                                        for chunk in response.iter_content(
+                                            chunk_size=64 * 1024
+                                        ):
+                                            if chunk:
+                                                temp_file.write(chunk)
+
+                                        st.session_state[
+                                            "historical_csv_path"
+                                        ] = temp_file.name
+                                        st.session_state[
+                                            "historical_csv_batch_id"
+                                        ] = str(detail_batch_id)
+
+                                st.success("CSV prepared successfully.")
+
+                            except requests.RequestException as exc:
+                                st.error(f"CSV export failed: {exc}")
+
+                        csv_path = st.session_state.get(
+                            "historical_csv_path"
+                        )
+
+                        if (
+                            csv_path
+                            and os.path.exists(csv_path)
+                            and st.session_state.get("historical_csv_batch_id") == str(detail_batch_id)
+                        ):
+                            with open(csv_path, "rb") as csv_file:
+                                st.download_button(
+                                    "Download Historical Batch CSV",
+                                    data=csv_file,
+                                    file_name=(
+                                        f"batch_{detail_batch_id}_predictions.csv"
+                                    ),
+                                    mime="text/csv",
+                                    key="download_historical_batch"
+                                )
+                    else:
+                        st.info("No batches available for inspection.")
+
+
+
+                else:
+                    st.info(
+                        "Select at least one batch with available results."
+                    )
+
+            else:
+                st.info("No historical batches found yet.")
+
+        else:
+            st.error(
+                f"Could not retrieve batch history: "
+                f"{history_response.status_code}"
+            )
+
+    except requests.RequestException as e:
+        st.error(f"Historical analytics API error: {e}")
+
+    except Exception as e:
+       st.exception(e)
 
 # ============================================================
 # REAL-TIME KAFKA PREDICTION
@@ -1254,7 +1272,7 @@ with tab_stream:
             if not recent_df.empty:
                 st.dataframe(
                     recent_df,
-                    width="stretch",
+                    use_container_width=True,
                     hide_index=True
                 )
             else:
@@ -1369,7 +1387,7 @@ with tab_stream:
                 if not failures_df.empty:
                     st.dataframe(
                         failures_df,
-                        width="stretch",
+                        use_container_width=True,
                         hide_index=True
                     )
                 else:
@@ -1385,7 +1403,7 @@ with tab_stream:
             if not recent_metrics_df.empty:
                 st.dataframe(
                     recent_metrics_df,
-                    width="stretch",
+                    use_container_width=True,
                     hide_index=True
                 )
             else:
@@ -1510,7 +1528,7 @@ with tab_stream:
 
                     st.dataframe(
                         display_df.round(2),
-                        width="stretch",
+                        use_container_width=True,
                         hide_index=True
                     )
 
@@ -1561,7 +1579,7 @@ with tab_stream:
 
                     st.dataframe(
                         tests_display,
-                        width="stretch",
+                        use_container_width=True,
                         hide_index=True
                     )
 
@@ -1590,7 +1608,7 @@ with tab_stream:
                 if not numerical_df.empty:
                     st.dataframe(
                         numerical_df.round(3),
-                        width="stretch",
+                        use_container_width=True,
                         hide_index=True
                     )
 

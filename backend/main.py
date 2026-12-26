@@ -1,7 +1,11 @@
-import os
+﻿import os
+from dotenv import load_dotenv
+
+load_dotenv()
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from sklearn.metrics import roc_auc_score
 from sqlalchemy import text, func, case
 from sqlalchemy.orm import Session
 from fastapi import Depends, HTTPException
@@ -9,6 +13,10 @@ from backend.database.connection import get_db
 from backend.services.batch_prediction import run_batch_prediction
 import ssl
 import time
+import csv
+import io
+
+from fastapi.responses import StreamingResponse
 import traceback
 from datetime import datetime, timezone
 from kafka import KafkaProducer
@@ -24,7 +32,7 @@ from backend.database.models import (
     KafkaEventMetric,
 )
 from scipy.stats import chi2_contingency, mannwhitneyu
-
+BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")
 app = FastAPI()
 os.makedirs("results", exist_ok=True)
 # ---------------- CORS ---------------- #
@@ -154,23 +162,57 @@ class CustomerData(BaseModel):
     TotalCharges: float
 
 # ---------------- Routes ---------------- #
-
 @app.post("/predict/batch")
-async def predict_batch(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    """Run vectorized inference for a CSV and persist the batch atomically."""
+async def predict_batch(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """Process CSV incrementally and persist the batch atomically."""
+
     if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Please upload a .csv file.")
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a .csv file."
+        )
+
     try:
-        contents = await file.read()
-        result = run_batch_prediction(db, file.filename, contents)
+        # Check upload size without loading the file into memory.
+        file.file.seek(0, 2)
+        file_size = file.file.tell()
+        file.file.seek(0)
+
+        if file_size > 20 * 1024 * 1024:
+            raise HTTPException(
+                status_code=400,
+                detail="CSV exceeds the 20 MB upload limit."
+            )
+
+        result = run_batch_prediction(
+            db,
+            file.filename,
+            file.file
+        )
         db.commit()
         return result
+
+    except HTTPException:
+        db.rollback()
+        raise
+
     except ValueError as exc:
         db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Batch prediction failed. Check backend logs.") from exc
+        raise HTTPException(
+            status_code=500,
+            detail="Batch prediction failed. Check backend logs."
+        ) from exc
+
     finally:
         await file.close()
 
@@ -182,10 +224,14 @@ def get_batch_history(db: Session = Depends(get_db)):
     try:
         batches = (
             db.query(PredictionBatch)
-            .order_by(PredictionBatch.created_at.desc())
+            .filter(PredictionBatch.status == "completed")
+            .order_by(
+                PredictionBatch.created_at.desc(),
+                PredictionBatch.batch_id.desc()
+            )
+            .limit(5)
             .all()
         )
-
         return {
             "status": "success",
             "total_batches": len(batches),
@@ -218,8 +264,25 @@ def get_batch_history(db: Session = Depends(get_db)):
 
 
 @app.get("/batches/{batch_id}/results")
-def get_batch_results(batch_id: uuid.UUID, db: Session = Depends(get_db)):
-    """Retrieve individual predictions for a completed batch."""
+def get_batch_results(
+    batch_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Retrieve a page of individual predictions for a completed batch."""
+
+    if limit < 1 or limit > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Limit must be between 1 and 500."
+        )
+
+    if offset < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Offset cannot be negative."
+        )
 
     try:
         batch = (
@@ -233,6 +296,19 @@ def get_batch_results(batch_id: uuid.UUID, db: Session = Depends(get_db)):
                 status_code=404,
                 detail="Batch not found."
             )
+
+        total_records = (
+            db.query(func.count(CustomerRecord.record_id))
+            .join(
+                Prediction,
+                CustomerRecord.record_id == Prediction.record_id
+            )
+            .filter(
+                CustomerRecord.batch_id == batch_id,
+                CustomerRecord.source == "batch"
+            )
+            .scalar()
+        ) or 0
 
         rows = (
             db.query(
@@ -257,13 +333,13 @@ def get_batch_results(batch_id: uuid.UUID, db: Session = Depends(get_db)):
                 CustomerRecord.source == "batch"
             )
             .order_by(CustomerRecord.row_number.asc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
 
-        results = []
-
-        for row in rows:
-            results.append({
+        results = [
+            {
                 "customer_id": row.customer_id,
                 "row_number": row.row_number,
                 "predicted_churn": row.predicted_class,
@@ -280,14 +356,19 @@ def get_batch_results(batch_id: uuid.UUID, db: Session = Depends(get_db)):
                     row.predicted_at.isoformat()
                     if row.predicted_at else None
                 ),
-            })
+            }
+            for row in rows
+        ]
 
         return {
             "status": "success",
             "batch_id": str(batch.batch_id),
             "filename": batch.filename,
-            "total_records": batch.total_records,
+            "total_records": total_records,
             "returned_records": len(results),
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(results) < total_records,
             "results": results,
         }
 
@@ -299,6 +380,313 @@ def get_batch_results(batch_id: uuid.UUID, db: Session = Depends(get_db)):
             status_code=500,
             detail="Could not retrieve batch predictions."
         ) from exc
+
+@app.get("/batches/{batch_id}/export")
+def export_batch_csv(
+    batch_id: uuid.UUID,
+    db: Session = Depends(get_db)
+):
+    """Stream batch prediction results as CSV in chunks."""
+
+    batch = db.query(PredictionBatch).filter(
+        PredictionBatch.batch_id == batch_id
+    ).first()
+
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found.")
+
+    def generate_csv():
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+
+        writer.writerow([
+            "customer_id",
+            "row_number",
+            "predicted_churn",
+            "churn_probability",
+            "actual_churn",
+            "model_version",
+            "predicted_at",
+        ])
+
+        yield buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate(0)
+
+        last_row = 0
+        chunk_size = 250
+
+        while True:
+            rows = (
+                db.query(
+                    CustomerRecord.customer_id,
+                    CustomerRecord.row_number,
+                    Prediction.predicted_class,
+                    Prediction.churn_probability,
+                    CustomerRecord.actual_churn,
+                    ModelVersion.version,
+                    Prediction.predicted_at,
+                )
+                .join(
+                    Prediction,
+                    Prediction.record_id == CustomerRecord.record_id
+                )
+                .outerjoin(
+                    ModelVersion,
+                    Prediction.model_version_id == ModelVersion.model_version_id
+                )
+                .filter(
+                    CustomerRecord.batch_id == batch_id,
+                    CustomerRecord.source == "batch",
+                    CustomerRecord.row_number > last_row,
+                )
+                .order_by(CustomerRecord.row_number.asc())
+                .limit(chunk_size)
+                .all()
+            )
+
+            if not rows:
+                break
+
+            for row in rows:
+                writer.writerow([
+                    row.customer_id,
+                    row.row_number,
+                    row.predicted_class,
+                    round(float(row.churn_probability) * 100, 2)
+                    if row.churn_probability is not None else None,
+                    "Yes" if row.actual_churn is True
+                    else "No" if row.actual_churn is False else "",
+                    row.version,
+                    row.predicted_at.isoformat()
+                    if row.predicted_at else "",
+                ])
+
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate(0)
+
+            last_row = rows[-1].row_number
+
+    return StreamingResponse(
+        generate_csv(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="batch_{batch_id}_predictions.csv"'
+            )
+        },
+    )
+@app.get("/batches/{batch_id}/analytics")
+def get_batch_analytics(
+    batch_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    """Calculate full-batch analytics without returning individual records."""
+
+    try:
+        batch = (
+            db.query(PredictionBatch)
+            .filter(PredictionBatch.batch_id == batch_id)
+            .first()
+        )
+
+        if batch is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Batch not found."
+            )
+
+        # Aggregate prediction counts and labelled evaluation counts.
+        aggregate = (
+            db.query(
+                func.count(CustomerRecord.record_id).label("total"),
+                func.sum(
+                    case(
+                        (Prediction.predicted_class == "Yes", 1),
+                        else_=0
+                    )
+                ).label("predicted_yes"),
+                func.sum(
+                    case(
+                        (CustomerRecord.actual_churn.isnot(None), 1),
+                        else_=0
+                    )
+                ).label("evaluated"),
+                func.sum(
+                    case(
+                        (
+                            (CustomerRecord.actual_churn == True)
+                            & (Prediction.predicted_class == "Yes"),
+                            1
+                        ),
+                        else_=0
+                    )
+                ).label("tp"),
+                func.sum(
+                    case(
+                        (
+                            (CustomerRecord.actual_churn == False)
+                            & (Prediction.predicted_class == "Yes"),
+                            1
+                        ),
+                        else_=0
+                    )
+                ).label("fp"),
+                func.sum(
+                    case(
+                        (
+                            (CustomerRecord.actual_churn == True)
+                            & (Prediction.predicted_class == "No"),
+                            1
+                        ),
+                        else_=0
+                    )
+                ).label("fn"),
+                func.sum(
+                    case(
+                        (
+                            (CustomerRecord.actual_churn == False)
+                            & (Prediction.predicted_class == "No"),
+                            1
+                        ),
+                        else_=0
+                    )
+                ).label("tn"),
+                func.sum(
+                    case(
+                        (CustomerRecord.actual_churn == True, 1),
+                        else_=0
+                    )
+                ).label("actual_yes"),
+            )
+            .join(
+                Prediction,
+                CustomerRecord.record_id == Prediction.record_id
+            )
+            .filter(
+                CustomerRecord.batch_id == batch_id,
+                CustomerRecord.source == "batch"
+            )
+            .one()
+        )
+
+        total = int(aggregate.total or 0)
+        evaluated = int(aggregate.evaluated or 0)
+
+        tp = int(aggregate.tp or 0)
+        fp = int(aggregate.fp or 0)
+        fn = int(aggregate.fn or 0)
+        tn = int(aggregate.tn or 0)
+
+        predicted_rate = (
+            int(aggregate.predicted_yes or 0) / total * 100
+            if total else None
+        )
+
+        actual_rate = (
+            int(aggregate.actual_yes or 0) / evaluated * 100
+            if evaluated else None
+        )
+
+        accuracy = (
+            (tp + tn) / evaluated
+            if evaluated else None
+        )
+
+        precision = (
+            tp / (tp + fp)
+            if (tp + fp) else 0.0
+        ) if evaluated else None
+
+        recall = (
+            tp / (tp + fn)
+            if (tp + fn) else 0.0
+        ) if evaluated else None
+
+        f1 = (
+            2 * precision * recall / (precision + recall)
+            if precision is not None
+            and recall is not None
+            and (precision + recall) > 0
+            else 0.0 if evaluated else None
+        )
+
+        specificity = (
+            tn / (tn + fp)
+            if (tn + fp) else 0.0
+        ) if evaluated else None
+
+        # Fetch only labelled probabilities for exact ROC-AUC.
+        probability_rows = (
+            db.query(
+                CustomerRecord.actual_churn,
+                Prediction.churn_probability
+            )
+            .join(
+                Prediction,
+                CustomerRecord.record_id == Prediction.record_id
+            )
+            .filter(
+                CustomerRecord.batch_id == batch_id,
+                CustomerRecord.source == "batch",
+                CustomerRecord.actual_churn.isnot(None)
+            )
+            .order_by(CustomerRecord.row_number.asc())
+            .all()
+        )
+
+        roc_auc = None
+
+        if probability_rows:
+            y_true = [
+                1 if row.actual_churn else 0
+                for row in probability_rows
+            ]
+
+            probabilities = [
+                float(row.churn_probability)
+                for row in probability_rows
+            ]
+
+            if len(set(y_true)) == 2:
+                roc_auc = float(
+                    roc_auc_score(y_true, probabilities)
+                )
+
+        return {
+            "status": "success",
+            "batch_id": str(batch.batch_id),
+            "filename": batch.filename,
+            "total_records": total,
+            "evaluated_records": evaluated,
+            "actual_churn_rate": actual_rate,
+            "predicted_churn_rate": predicted_rate,
+            "metrics": {
+                "Accuracy": accuracy,
+                "Precision": precision,
+                "Recall": recall,
+                "F1-Score": f1,
+                "Specificity": specificity,
+                "ROC-AUC": roc_auc,
+            },
+            "confusion_matrix": {
+                "true_positive": tp,
+                "false_positive": fp,
+                "false_negative": fn,
+                "true_negative": tn,
+            },
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not calculate batch analytics."
+        ) from exc
+
 
 @app.get("/")
 def home():

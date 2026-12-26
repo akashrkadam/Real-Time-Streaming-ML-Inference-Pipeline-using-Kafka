@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-churn_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_locally}
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
