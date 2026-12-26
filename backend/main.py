@@ -168,6 +168,14 @@ async def predict_batch(
     db: Session = Depends(get_db)
 ):
     """Process CSV incrementally and persist the batch atomically."""
+    if os.getenv("BATCH_PREDICTION_ENABLED", "true").lower() != "true":
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Batch prediction is temporarily unavailable due to "
+                "memory constraints. Please try again later."
+            )
+        )
 
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(

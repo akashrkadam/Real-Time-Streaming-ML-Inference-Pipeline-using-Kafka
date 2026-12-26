@@ -13,6 +13,9 @@ from sklearn.metrics import (
     classification_report,
     roc_auc_score,
 )
+BATCH_PREDICTION_ENABLED = (
+    os.getenv("BATCH_PREDICTION_ENABLED", "true").lower() == "true"
+)
 
 st.set_page_config(
     page_title="Customer Churn Analytics",
@@ -58,9 +61,9 @@ st.caption("Batch predictions | Real-time Kafka streaming")
 
 # ---------------- Navigation ---------------- #
 
-tab_batch, tab_stream, tab_drivers = st.tabs([
-    "📁 Batch CSV Prediction",
+tab_stream, tab_batch, tab_drivers = st.tabs([
     "⚡ Real-Time Prediction",
+    "📁 Batch CSV Prediction",
     "📊 Churn Driver Analysis"
 ])
 
@@ -69,874 +72,890 @@ tab_batch, tab_stream, tab_drivers = st.tabs([
 # ============================================================
 
 with tab_batch:
-    st.subheader("Batch Customer Prediction")
-    st.write("Upload a customer CSV file to generate churn predictions.")
-    # Downloadable demo dataset
-    sample_csv_path = os.path.join(
-        os.path.dirname(__file__),
-        "sample_customer_churn.csv"
-    )
-
-    with open(sample_csv_path, "rb") as sample_file:
-        sample_csv_data = sample_file.read()
-
-    st.download_button(
-        label="📥 Download Sample CSV",
-        data=sample_csv_data,
-        file_name="sample_customer_churn.csv",
-        mime="text/csv",
-        help="Download a sample dataset to test batch predictions."
-    )
-    st.info(
-    "Don't have your own customer dataset? Download this sample CSV "
-    "to try batch predictions. You can edit the file, change customer "
-    "details, or add more records, then upload it again to explore "
-    "different prediction and analysis results. Keep the column names "
-    "and accepted values unchanged."
-    )
-
-    st.caption(
-        "The sample contains 20 synthetic customer records. "
-        "You can inspect the CSV before uploading it."
-    )
-    uploaded_file = st.file_uploader(
-        "Upload CSV",
-        type=["csv"],
-        key="batch_csv"
-    )
-
-    if uploaded_file is not None:
-        try:
-            uploaded_file.seek(0)
-            preview_df = pd.read_csv(uploaded_file, nrows=10)
-
-            st.write("### Dataset Preview")
-            st.dataframe(preview_df.head(10), use_container_width=True)
-
-            st.caption(
-                f"Showing first 10 rows | "
-                f"Columns: {len(preview_df.columns)}"
-            )
-
-            if st.button("Run Batch Prediction", type="primary"):
-                uploaded_file.seek(0)
-
-                with st.spinner("Processing batch predictions..."):
-                    response = requests.post(
-                        f"{API_BASE_URL}/predict/batch",
-                        files={
-                            "file": (
-                                uploaded_file.name,
-                                uploaded_file,
-                                "text/csv"
-                            )
-                        },
-                        timeout=300
-                    )
-
-                if response.ok:
-                    result = response.json()
-
-                    st.session_state["batch_result"] = result
-                    st.session_state["batch_filename"] = uploaded_file.name
-
-                    # Retrieve individual customer predictions
-                    details_response = requests.get(
-                        f"{API_BASE_URL}/batches/{result['batch_id']}/results",
-                        timeout=60
-                    )
-
-                    if details_response.ok:
-                        details = details_response.json()
-                        st.session_state["batch_predictions"] = details["results"]
-                        st.success("Batch prediction completed successfully.")
-                    else:
-                        st.session_state.pop("batch_predictions", None)
-                        st.error(
-                            f"Could not retrieve individual predictions: "
-                            f"{details_response.status_code} - {details_response.text}"
-                        )
-
-                else:
-                    st.error(
-                        f"API Error ({response.status_code}): "
-                        f"{response.text}"
-                    )
-
-        except pd.errors.EmptyDataError:
-            st.error("The uploaded CSV file is empty.")
-        except pd.errors.ParserError:
-            st.error("Unable to parse the CSV file.")
-        except requests.RequestException as e:
-            st.error(f"API connection error: {e}")
-        except Exception as e:
-            st.error(f"Error: {e}")
-
-    # Display latest batch result
-    if "batch_result" in st.session_state:
-        result = st.session_state["batch_result"]
-
-        st.divider()
-        st.subheader("Batch Prediction Summary")
-
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric("Total Records", result.get("total_records", 0))
-        col2.metric("Processed", result.get("processed_records", 0))
-        col3.metric("Predicted Churn", result.get("predicted_churn", 0))
-        col4.metric("Failed", result.get("failed_records", 0))
-
-        st.write("**Batch ID:**", result.get("batch_id", "N/A"))
-        st.write("**Status:**", result.get("status", "N/A"))
+    if not BATCH_PREDICTION_ENABLED:
+        st.warning(
+            "⚠️ Batch Prediction Temporarily Unavailable"
+        )
 
         st.info(
-            "Predicted churn represents model predictions, "
-            "not necessarily actual customer churn."
+            "Batch CSV prediction is temporarily unavailable due to "
+            "memory constraints on our current hosting environment. "
+            "We are working to restore this service. Please try again later."
         )
 
-        # Show result fields returned by API
-        st.write("### API Response")
-        st.json(result)
-        
-        # Display and download individual predictions
-        if "batch_predictions" in st.session_state:
-            predictions = st.session_state["batch_predictions"]
-
-            if predictions:
-                result_df = pd.DataFrame(predictions)
-
-                st.divider()
-                st.subheader("Individual Customer Predictions")
-
-                st.caption(f"Showing {len(result_df):,} customer predictions")
-
-                st.dataframe(
-                    result_df,
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-                csv_data = result_df.to_csv(index=False).encode("utf-8")
-
-                st.download_button(
-                    label="Download Predictions CSV",
-                    data=csv_data,
-                    file_name="customer_churn_predictions.csv",
-                    mime="text/csv",
-                    key="download_batch_predictions"
-                )
-
-                # Business-focused churn insights
-                st.divider()
-                st.subheader("Business Insights")
-
-                # Actual vs Predicted Churn Rate
-                if "actual_churn" in result_df.columns:
-
-                    labeled_df = result_df.dropna(
-                        subset=["actual_churn"]
-                    ).copy()
-
-                    labeled_df["actual_churn"] = (
-                        labeled_df["actual_churn"].astype(str).str.strip()
-                    )
-
-                    labeled_df["predicted_churn"] = (
-                        labeled_df["predicted_churn"].astype(str).str.strip()
-                    )
-
-                    labeled_df = labeled_df[
-                        labeled_df["actual_churn"].isin(["Yes", "No"])
-                        & labeled_df["predicted_churn"].isin(["Yes", "No"])
-                    ]
-
-                    if not labeled_df.empty:
-
-                        actual_rate = (
-                            labeled_df["actual_churn"].eq("Yes").mean() * 100
-                        )
-
-                        predicted_rate = (
-                            labeled_df["predicted_churn"].eq("Yes").mean() * 100
-                        )
-
-                        col1, col2, col3 = st.columns(3)
-
-                        col1.metric(
-                            "Actual Churn Rate",
-                            f"{actual_rate:.2f}%"
-                        )
-
-                        col2.metric(
-                            "Predicted Churn Rate",
-                            f"{predicted_rate:.2f}%"
-                        )
-
-                        col3.metric(
-                            "Rate Difference",
-                            f"{abs(actual_rate - predicted_rate):.2f} percentage points"
-                        )
-
-                        comparison_df = pd.DataFrame({
-                            "Churn Rate": [
-                                actual_rate,
-                                predicted_rate
-                            ]
-                        }, index=["Actual", "Predicted"])
-
-                        st.write("### Actual vs Predicted Churn")
-
-                        st.bar_chart(comparison_df)
-
-                    else:
-                        st.info("No valid actual labels available for comparison.")
-
-                # Customer Risk Segmentation
-                st.write("### Customer Churn Risk Segmentation")
-
-                risk_df = result_df.copy()
-
-                risk_df["churn_probability"] = pd.to_numeric(
-                    risk_df["churn_probability"],
-                    errors="coerce"
-                )
-
-                risk_df = risk_df.dropna(subset=["churn_probability"])
-
-                if not risk_df.empty:
-
-                    risk_df["risk_segment"] = pd.cut(
-                        risk_df["churn_probability"],
-                        bins=[-0.01, 30, 60, 100],
-                        labels=["Low Risk", "Medium Risk", "High Risk"]
-                    )
-
-                    risk_counts = (
-                        risk_df["risk_segment"]
-                        .value_counts()
-                        .reindex(
-                            ["Low Risk", "Medium Risk", "High Risk"],
-                            fill_value=0
-                        )
-                    )
-
-                    risk_summary = pd.DataFrame({
-                        "Customers": risk_counts,
-                        "Percentage": (
-                            risk_counts / len(risk_df) * 100
-                        ).round(2)
-                    })
-
-                    col1, col2, col3 = st.columns(3)
-
-                    col1.metric("Low Risk", int(risk_counts["Low Risk"]))
-                    col2.metric("Medium Risk", int(risk_counts["Medium Risk"]))
-                    col3.metric("High Risk", int(risk_counts["High Risk"]))
-
-                    st.bar_chart(risk_summary[["Customers"]])
-
-                    st.write("### Risk Segment Distribution")
-
-                    st.dataframe(
-                        risk_summary,
-                        use_container_width=True
-                    )
-
-                    st.caption(
-                        "Risk thresholds: Low < 30%, Medium 30–60%, "
-                        "High > 60%. These are initial analytical segments, "
-                        "not calibrated business intervention thresholds."
-                    )
-
-                else:
-                    st.info("No valid churn probabilities available.")
-
-                
-                # Customer-level prediction error analysis
-                st.divider()
-                st.subheader("Customer-Level Error Analysis")
-
-                error_df = result_df.copy()
-
-                if "actual_churn" in error_df.columns:
-
-                    error_df["actual_churn"] = (
-                        error_df["actual_churn"].astype(str).str.strip()
-                    )
-
-                    error_df["predicted_churn"] = (
-                        error_df["predicted_churn"].astype(str).str.strip()
-                    )
-
-                    error_df = error_df[
-                        error_df["actual_churn"].isin(["Yes", "No"])
-                        & error_df["predicted_churn"].isin(["Yes", "No"])
-                    ].copy()
-
-                    if not error_df.empty:
-
-                        # False Negatives: Actual churners predicted as No
-                        false_negatives = error_df[
-                            (error_df["actual_churn"] == "Yes")
-                            & (error_df["predicted_churn"] == "No")
-                        ].copy()
-
-                        # False Positives: Actual non-churners predicted as Yes
-                        false_positives = error_df[
-                            (error_df["actual_churn"] == "No")
-                            & (error_df["predicted_churn"] == "Yes")
-                        ].copy()
-
-                        actual_churners = (
-                            error_df["actual_churn"] == "Yes"
-                        ).sum()
-
-                        missed_churn_rate = (
-                            len(false_negatives) / actual_churners * 100
-                            if actual_churners else 0
-                        )
-
-                        col1, col2, col3 = st.columns(3)
-
-                        col1.metric(
-                            "False Negatives",
-                            f"{len(false_negatives):,}"
-                        )
-
-                        col2.metric(
-                            "False Positives",
-                            f"{len(false_positives):,}"
-                        )
-
-                        col3.metric(
-                            "Missed Churn Rate",
-                            f"{missed_churn_rate:.2f}%"
-                        )
-
-                        st.caption(
-                            f"Actual churners evaluated: {actual_churners:,} | "
-                            f"Total evaluated customers: {len(error_df):,}"
-                        )
-
-                        # False Negative customers
-                        st.write("### False Negative Customers")
-                        st.warning(
-                            "These customers actually churned but the model "
-                            "predicted they would stay."
-                        )
-
-                        if not false_negatives.empty:
-
-                            st.dataframe(
-                                false_negatives,
-                                use_container_width=True,
-                                hide_index=True
-                            )
-
-                            fn_csv = false_negatives.to_csv(
-                                index=False
-                            ).encode("utf-8")
-
-                            st.download_button(
-                                "Download False Negative Customers",
-                                data=fn_csv,
-                                file_name="false_negative_customers.csv",
-                                mime="text/csv",
-                                key="download_false_negatives"
-                            )
-
-                        else:
-                            st.success("No false negative customers found.")
-
-                        # False Positive customers
-                        st.write("### False Positive Customers")
-                        st.info(
-                            "These customers were predicted to churn but "
-                            "actually stayed."
-                        )
-
-                        if not false_positives.empty:
-
-                            st.dataframe(
-                                false_positives,
-                                use_container_width=True,
-                                hide_index=True
-                            )
-
-                            fp_csv = false_positives.to_csv(
-                                index=False
-                            ).encode("utf-8")
-
-                            st.download_button(
-                                "Download False Positive Customers",
-                                data=fp_csv,
-                                file_name="false_positive_customers.csv",
-                                mime="text/csv",
-                                key="download_false_positives"
-                            )
-
-                        else:
-                            st.success("No false positive customers found.")
-
-                    else:
-                        st.info(
-                            "No valid actual labels available for error analysis."
-                        )
-
-                else:
-                    st.info(
-                        "Actual churn labels are unavailable. "
-                        "Customer-level error analysis cannot be performed."
-                    )
-
-
-                
-                # Batch-level model performance analytics
-                st.divider()
-                st.subheader("Batch Model Performance")
-
-                if "actual_churn" in result_df.columns:
-
-                    evaluation_df = result_df.dropna(
-                        subset=["actual_churn"]
-                    ).copy()
-
-                    evaluation_df["actual_churn"] = (
-                        evaluation_df["actual_churn"].astype(str).str.strip()
-                    )
-
-                    evaluation_df["predicted_churn"] = (
-                        evaluation_df["predicted_churn"].astype(str).str.strip()
-                    )
-
-                    evaluation_df = evaluation_df[
-                        evaluation_df["actual_churn"].isin(["Yes", "No"])
-                        & evaluation_df["predicted_churn"].isin(["Yes", "No"])
-                    ]
-
-                    if not evaluation_df.empty:
-
-                        y_true = evaluation_df["actual_churn"]
-                        y_pred = evaluation_df["predicted_churn"]
-
-                        accuracy = accuracy_score(y_true, y_pred)
-                        precision = precision_score(
-                            y_true, y_pred, pos_label="Yes", zero_division=0
-                        )
-                        recall = recall_score(
-                            y_true, y_pred, pos_label="Yes", zero_division=0
-                        )
-                        f1 = f1_score(
-                            y_true, y_pred, pos_label="Yes", zero_division=0
-                        )
-
-                        tn, fp, fn, tp = confusion_matrix(
-                            y_true, y_pred, labels=["No", "Yes"]
-                        ).ravel()
-
-                        specificity = tn / (tn + fp) if (tn + fp) else 0
-
-                        col1, col2, col3 = st.columns(3)
-                        col1.metric("Accuracy", f"{accuracy:.2%}")
-                        col2.metric("Precision", f"{precision:.2%}")
-                        col3.metric("Recall", f"{recall:.2%}")
-
-                        col4, col5, col6 = st.columns(3)
-                        col4.metric("F1-Score", f"{f1:.2%}")
-                        col5.metric("Specificity", f"{specificity:.2%}")
-                        col6.metric(
-                            "Evaluated Records",
-                            f"{len(evaluation_df):,}"
-                        )
-
-                        # Confusion Matrix
-                        st.write("### Confusion Matrix")
-
-                        cm_df = pd.DataFrame(
-                            [[tn, fp], [fn, tp]],
-                            index=["Actual No", "Actual Yes"],
-                            columns=["Predicted No", "Predicted Yes"]
-                        )
-
-                        st.dataframe(cm_df, use_container_width=True)
-
-                        st.caption(
-                            f"True Negatives: {tn} | False Positives: {fp} | "
-                            f"False Negatives: {fn} | True Positives: {tp}"
-                        )
-
-                        # ROC-AUC
-                        if (
-                            y_true.nunique() == 2
-                            and "churn_probability" in evaluation_df.columns
-                        ):
-                            probabilities = (
-                                pd.to_numeric(
-                                    evaluation_df["churn_probability"],
-                                    errors="coerce"
-                                ) / 100
-                            )
-
-                            valid = probabilities.notna()
-
-                            if valid.sum() > 0:
-                                auc = roc_auc_score(
-                                    y_true[valid].map({"No": 0, "Yes": 1}),
-                                    probabilities[valid]
-                                )
-                                st.metric("ROC-AUC", f"{auc:.4f}")
-
-                        # Classification Report
-                        st.write("### Classification Report")
-
-                        report = classification_report(
-                            y_true,
-                            y_pred,
-                            labels=["No", "Yes"],
-                            target_names=["No Churn", "Churn"],
-                            output_dict=True,
-                            zero_division=0
-                        )
-
-                        report_df = pd.DataFrame(report).transpose()
-
-                        st.dataframe(
-                            report_df.round(4),
-                            use_container_width=True
-                        )
-
-                    else:
-                        st.info("No valid actual labels available for evaluation.")
-
-                else:
-                    st.info(
-                        "This batch has no actual churn labels. "
-                        "Model performance metrics cannot be calculated."
-                    )
-
-                
-                # ============================================================
-    # BATCH HISTORY & HISTORICAL ANALYTICS
-    # ============================================================
-
-    st.divider()
-    st.header("Batch History & Historical Analytics")
-
-    try:
-        history_response = requests.get(
-            f"{API_BASE_URL}/batches",
-            timeout=30
+        st.success(
+            "Real-Time Prediction is still available."
         )
 
-        if history_response.ok:
+    else:
+        st.subheader("Batch Customer Prediction")
+        st.write("Upload a customer CSV file to generate churn predictions.")
+        # Downloadable demo dataset
+        sample_csv_path = os.path.join(
+            os.path.dirname(__file__),
+            "sample_customer_churn.csv"
+        )
 
-            history = history_response.json().get("batches", [])
+        with open(sample_csv_path, "rb") as sample_file:
+            sample_csv_data = sample_file.read()
 
-            if history:
+        st.download_button(
+            label="📥 Download Sample CSV",
+            data=sample_csv_data,
+            file_name="sample_customer_churn.csv",
+            mime="text/csv",
+            help="Download a sample dataset to test batch predictions."
+        )
+        st.info(
+        "Don't have your own customer dataset? Download this sample CSV "
+        "to try batch predictions. You can edit the file, change customer "
+        "details, or add more records, then upload it again to explore "
+        "different prediction and analysis results. Keep the column names "
+        "and accepted values unchanged."
+        )
 
-                history_df = pd.DataFrame(history)
+        st.caption(
+            "The sample contains 20 synthetic customer records. "
+            "You can inspect the CSV before uploading it."
+        )
+        uploaded_file = st.file_uploader(
+            "Upload CSV",
+            type=["csv"],
+            key="batch_csv"
+        )
 
-                st.subheader("Batch History")
+        if uploaded_file is not None:
+            try:
+                uploaded_file.seek(0)
+                preview_df = pd.read_csv(uploaded_file, nrows=10)
+
+                st.write("### Dataset Preview")
+                st.dataframe(preview_df.head(10), use_container_width=True)
 
                 st.caption(
-                    f"Total historical batches: {len(history_df)}"
+                    f"Showing first 10 rows | "
+                    f"Columns: {len(preview_df.columns)}"
                 )
 
-                st.dataframe(
-                    history_df[
-                        [
-                            "filename",
-                            "total_records",
-                            "processed_records",
-                            "failed_records",
-                            "status",
-                            "created_at"
-                        ]
-                    ],
-                    use_container_width=True,
-                    hide_index=True
-                )
+                if st.button("Run Batch Prediction", type="primary"):
+                    uploaded_file.seek(0)
 
-                # Select batches for comparison
-                batch_options = {}
-
-                for batch in history:
-                    batch_id = batch["batch_id"]
-                    label = (
-                        f"{batch['filename']} "
-                        f"[{batch_id[:8]}]"
-                    )
-                    batch_options[label] = batch
-
-                labels = list(batch_options.keys())
-
-                selected_labels = st.multiselect(
-                    "Select batches to compare",
-                    options=labels,
-                    default=labels[:min(5, len(labels))],
-                    key="historical_batch_selection"
-                )
-
-
-                comparison_rows = []
-                trend_rows = []
-                batch_frames = {}
-
-                for label in selected_labels:
-
-                    batch = batch_options[label]
-                    batch_id = batch["batch_id"]
-
-                    analytics_response = requests.get(
-                        f"{API_BASE_URL}/batches/{batch_id}/analytics",
-                        timeout=60
-                    )
-
-                    if not analytics_response.ok:
-                        st.warning(
-                            f"Could not retrieve analytics for {label}: "
-                            f"{analytics_response.status_code}"
-                        )
-                        continue
-
-                    analytics = analytics_response.json()
-
-                    if analytics.get("status") != "success":
-                        st.warning(f"Invalid analytics response for {label}")
-                        continue
-
-                    metrics = analytics.get("metrics", {})
-
-                    comparison_rows.append({
-                        "Batch": label,
-                        "Records": analytics.get("total_records", 0),
-                        "Evaluated Records": analytics.get("evaluated_records", 0),
-                        "Accuracy": metrics.get("Accuracy"),
-                        "Precision": metrics.get("Precision"),
-                        "Recall": metrics.get("Recall"),
-                        "F1-Score": metrics.get("F1-Score"),
-                        "Specificity": metrics.get("Specificity"),
-                        "ROC-AUC": metrics.get("ROC-AUC"),
-                    })
-
-                    trend_rows.append({
-                        "Batch": label,
-                        "Batch Date": batch["created_at"],
-                        "Actual Churn Rate": analytics.get("actual_churn_rate"),
-                        "Predicted Churn Rate": analytics.get("predicted_churn_rate"),
-                    })
-
-
-                # Batch comparison
-                if comparison_rows:
-
-                    st.divider()
-                    st.subheader("Batch Performance Comparison")
-
-                    comparison_df = pd.DataFrame(comparison_rows)
-
-                    st.dataframe(
-                        comparison_df.round(4),
-                         use_container_width=True,
-                        hide_index=True
-                    )
-
-                    st.caption(
-                        "Performance metrics are calculated only for "
-                        "records with valid actual churn labels."
-                    )
-
-                    # Performance trends
-                    trend_df = pd.DataFrame(trend_rows)
-
-                    trend_df["Batch Date"] = pd.to_datetime(
-                        trend_df["Batch Date"],
-                        errors="coerce",
-                        utc=True
-                    )
-
-                    trend_df = trend_df.dropna(
-                        subset=["Batch Date"]
-                    ).sort_values("Batch Date")
-
-                    st.divider()
-                    st.subheader("Historical Churn Trends")
-
-                    if not trend_df.empty:
-
-                        st.write("Actual vs Predicted Churn Rate")
-
-                        st.line_chart(
-                            trend_df.set_index("Batch Date")[
-                                [
-                                    "Actual Churn Rate",
-                                    "Predicted Churn Rate"
-                                ]
-                            ]
-                        )
-                    # Individual historical batch inspection
-                    st.divider()
-                    st.subheader("Historical Batch Inspection")
-
-                    if selected_labels:
-
-                        detail_label = st.selectbox(
-                            "Choose a batch to inspect",
-                            options=selected_labels,
-                            key="historical_batch_detail"
-                        )
-
-                        detail_batch = batch_options[detail_label]
-                        detail_batch_id = detail_batch["batch_id"]
-
-                        page_size = 100
-
-                        total_detail_records = int(
-                            detail_batch.get("processed_records", 0)
-                        )
-
-                        total_pages = max(
-                            1,
-                            (total_detail_records + page_size - 1) // page_size
-                        )
-
-                        page_number = st.number_input(
-                            "Page",
-                            min_value=1,
-                            max_value=total_pages,
-                            value=1,
-                            step=1,
-                            key=f"historical_page_{detail_batch_id}"
-                        )
-
-                        offset = (page_number - 1) * page_size
-
-                        details_response = requests.get(
-                            f"{API_BASE_URL}/batches/{detail_batch_id}/results",
-                            params={
-                                "limit": page_size,
-                                "offset": offset
+                    with st.spinner("Processing batch predictions..."):
+                        response = requests.post(
+                            f"{API_BASE_URL}/predict/batch",
+                            files={
+                                "file": (
+                                    uploaded_file.name,
+                                    uploaded_file,
+                                    "text/csv"
+                                )
                             },
+                            timeout=300
+                        )
+
+                    if response.ok:
+                        result = response.json()
+
+                        st.session_state["batch_result"] = result
+                        st.session_state["batch_filename"] = uploaded_file.name
+
+                        # Retrieve individual customer predictions
+                        details_response = requests.get(
+                            f"{API_BASE_URL}/batches/{result['batch_id']}/results",
                             timeout=60
                         )
 
                         if details_response.ok:
-
                             details = details_response.json()
-                            detail_records = details.get("results", [])
-
-                            st.caption(
-                                f"Showing records {offset + 1:,}–"
-                                f"{offset + len(detail_records):,} "
-                                f"of {details.get('total_records', 0):,}"
+                            st.session_state["batch_predictions"] = details["results"]
+                            st.success("Batch prediction completed successfully.")
+                        else:
+                            st.session_state.pop("batch_predictions", None)
+                            st.error(
+                                f"Could not retrieve individual predictions: "
+                                f"{details_response.status_code} - {details_response.text}"
                             )
 
-                            if detail_records:
-                                detail_df = pd.DataFrame(detail_records)
+                    else:
+                        st.error(
+                            f"API Error ({response.status_code}): "
+                            f"{response.text}"
+                        )
 
-                                st.dataframe(
-                                    detail_df,
-                                     use_container_width=True,
-                                    hide_index=True
-                                )
-                            else:
-                                st.info("No records available on this page.")
+            except pd.errors.EmptyDataError:
+                st.error("The uploaded CSV file is empty.")
+            except pd.errors.ParserError:
+                st.error("Unable to parse the CSV file.")
+            except requests.RequestException as e:
+                st.error(f"API connection error: {e}")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+        # Display latest batch result
+        if "batch_result" in st.session_state:
+            result = st.session_state["batch_result"]
+
+            st.divider()
+            st.subheader("Batch Prediction Summary")
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric("Total Records", result.get("total_records", 0))
+            col2.metric("Processed", result.get("processed_records", 0))
+            col3.metric("Predicted Churn", result.get("predicted_churn", 0))
+            col4.metric("Failed", result.get("failed_records", 0))
+
+            st.write("**Batch ID:**", result.get("batch_id", "N/A"))
+            st.write("**Status:**", result.get("status", "N/A"))
+
+            st.info(
+                "Predicted churn represents model predictions, "
+                "not necessarily actual customer churn."
+            )
+
+            # Show result fields returned by API
+            st.write("### API Response")
+            st.json(result)
+
+            # Display and download individual predictions
+            if "batch_predictions" in st.session_state:
+                predictions = st.session_state["batch_predictions"]
+
+                if predictions:
+                    result_df = pd.DataFrame(predictions)
+
+                    st.divider()
+                    st.subheader("Individual Customer Predictions")
+
+                    st.caption(f"Showing {len(result_df):,} customer predictions")
+
+                    st.dataframe(
+                        result_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    csv_data = result_df.to_csv(index=False).encode("utf-8")
+
+                    st.download_button(
+                        label="Download Predictions CSV",
+                        data=csv_data,
+                        file_name="customer_churn_predictions.csv",
+                        mime="text/csv",
+                        key="download_batch_predictions"
+                    )
+
+                    # Business-focused churn insights
+                    st.divider()
+                    st.subheader("Business Insights")
+
+                    # Actual vs Predicted Churn Rate
+                    if "actual_churn" in result_df.columns:
+
+                        labeled_df = result_df.dropna(
+                            subset=["actual_churn"]
+                        ).copy()
+
+                        labeled_df["actual_churn"] = (
+                            labeled_df["actual_churn"].astype(str).str.strip()
+                        )
+
+                        labeled_df["predicted_churn"] = (
+                            labeled_df["predicted_churn"].astype(str).str.strip()
+                        )
+
+                        labeled_df = labeled_df[
+                            labeled_df["actual_churn"].isin(["Yes", "No"])
+                            & labeled_df["predicted_churn"].isin(["Yes", "No"])
+                        ]
+
+                        if not labeled_df.empty:
+
+                            actual_rate = (
+                                labeled_df["actual_churn"].eq("Yes").mean() * 100
+                            )
+
+                            predicted_rate = (
+                                labeled_df["predicted_churn"].eq("Yes").mean() * 100
+                            )
+
+                            col1, col2, col3 = st.columns(3)
+
+                            col1.metric(
+                                "Actual Churn Rate",
+                                f"{actual_rate:.2f}%"
+                            )
+
+                            col2.metric(
+                                "Predicted Churn Rate",
+                                f"{predicted_rate:.2f}%"
+                            )
+
+                            col3.metric(
+                                "Rate Difference",
+                                f"{abs(actual_rate - predicted_rate):.2f} percentage points"
+                            )
+
+                            comparison_df = pd.DataFrame({
+                                "Churn Rate": [
+                                    actual_rate,
+                                    predicted_rate
+                                ]
+                            }, index=["Actual", "Predicted"])
+
+                            st.write("### Actual vs Predicted Churn")
+
+                            st.bar_chart(comparison_df)
+
+                        else:
+                            st.info("No valid actual labels available for comparison.")
+
+                    # Customer Risk Segmentation
+                    st.write("### Customer Churn Risk Segmentation")
+
+                    risk_df = result_df.copy()
+
+                    risk_df["churn_probability"] = pd.to_numeric(
+                        risk_df["churn_probability"],
+                        errors="coerce"
+                    )
+
+                    risk_df = risk_df.dropna(subset=["churn_probability"])
+
+                    if not risk_df.empty:
+
+                        risk_df["risk_segment"] = pd.cut(
+                            risk_df["churn_probability"],
+                            bins=[-0.01, 30, 60, 100],
+                            labels=["Low Risk", "Medium Risk", "High Risk"]
+                        )
+
+                        risk_counts = (
+                            risk_df["risk_segment"]
+                            .value_counts()
+                            .reindex(
+                                ["Low Risk", "Medium Risk", "High Risk"],
+                                fill_value=0
+                            )
+                        )
+
+                        risk_summary = pd.DataFrame({
+                            "Customers": risk_counts,
+                            "Percentage": (
+                                risk_counts / len(risk_df) * 100
+                            ).round(2)
+                        })
+
+                        col1, col2, col3 = st.columns(3)
+
+                        col1.metric("Low Risk", int(risk_counts["Low Risk"]))
+                        col2.metric("Medium Risk", int(risk_counts["Medium Risk"]))
+                        col3.metric("High Risk", int(risk_counts["High Risk"]))
+
+                        st.bar_chart(risk_summary[["Customers"]])
+
+                        st.write("### Risk Segment Distribution")
+
+                        st.dataframe(
+                            risk_summary,
+                            use_container_width=True
+                        )
+
+                        st.caption(
+                            "Risk thresholds: Low < 30%, Medium 30–60%, "
+                            "High > 60%. These are initial analytical segments, "
+                            "not calibrated business intervention thresholds."
+                        )
+
+                    else:
+                        st.info("No valid churn probabilities available.")
+
+
+                    # Customer-level prediction error analysis
+                    st.divider()
+                    st.subheader("Customer-Level Error Analysis")
+
+                    error_df = result_df.copy()
+
+                    if "actual_churn" in error_df.columns:
+
+                        error_df["actual_churn"] = (
+                            error_df["actual_churn"].astype(str).str.strip()
+                        )
+
+                        error_df["predicted_churn"] = (
+                            error_df["predicted_churn"].astype(str).str.strip()
+                        )
+
+                        error_df = error_df[
+                            error_df["actual_churn"].isin(["Yes", "No"])
+                            & error_df["predicted_churn"].isin(["Yes", "No"])
+                        ].copy()
+
+                        if not error_df.empty:
+
+                            # False Negatives: Actual churners predicted as No
+                            false_negatives = error_df[
+                                (error_df["actual_churn"] == "Yes")
+                                & (error_df["predicted_churn"] == "No")
+                            ].copy()
+
+                            # False Positives: Actual non-churners predicted as Yes
+                            false_positives = error_df[
+                                (error_df["actual_churn"] == "No")
+                                & (error_df["predicted_churn"] == "Yes")
+                            ].copy()
+
+                            actual_churners = (
+                                error_df["actual_churn"] == "Yes"
+                            ).sum()
+
+                            missed_churn_rate = (
+                                len(false_negatives) / actual_churners * 100
+                                if actual_churners else 0
+                            )
+
+                            col1, col2, col3 = st.columns(3)
+
+                            col1.metric(
+                                "False Negatives",
+                                f"{len(false_negatives):,}"
+                            )
+
+                            col2.metric(
+                                "False Positives",
+                                f"{len(false_positives):,}"
+                            )
+
+                            col3.metric(
+                                "Missed Churn Rate",
+                                f"{missed_churn_rate:.2f}%"
+                            )
 
                             st.caption(
-                                "Use the paginated table to inspect records. "
-                                "CSV export will be handled separately."
+                                f"Actual churners evaluated: {actual_churners:,} | "
+                                f"Total evaluated customers: {len(error_df):,}"
+                            )
+
+                            # False Negative customers
+                            st.write("### False Negative Customers")
+                            st.warning(
+                                "These customers actually churned but the model "
+                                "predicted they would stay."
+                            )
+
+                            if not false_negatives.empty:
+
+                                st.dataframe(
+                                    false_negatives,
+                                    use_container_width=True,
+                                    hide_index=True
+                                )
+
+                                fn_csv = false_negatives.to_csv(
+                                    index=False
+                                ).encode("utf-8")
+
+                                st.download_button(
+                                    "Download False Negative Customers",
+                                    data=fn_csv,
+                                    file_name="false_negative_customers.csv",
+                                    mime="text/csv",
+                                    key="download_false_negatives"
+                                )
+
+                            else:
+                                st.success("No false negative customers found.")
+
+                            # False Positive customers
+                            st.write("### False Positive Customers")
+                            st.info(
+                                "These customers were predicted to churn but "
+                                "actually stayed."
+                            )
+
+                            if not false_positives.empty:
+
+                                st.dataframe(
+                                    false_positives,
+                                    use_container_width=True,
+                                    hide_index=True
+                                )
+
+                                fp_csv = false_positives.to_csv(
+                                    index=False
+                                ).encode("utf-8")
+
+                                st.download_button(
+                                    "Download False Positive Customers",
+                                    data=fp_csv,
+                                    file_name="false_positive_customers.csv",
+                                    mime="text/csv",
+                                    key="download_false_positives"
+                                )
+
+                            else:
+                                st.success("No false positive customers found.")
+
+                        else:
+                            st.info(
+                                "No valid actual labels available for error analysis."
+                            )
+
+                    else:
+                        st.info(
+                            "Actual churn labels are unavailable. "
+                            "Customer-level error analysis cannot be performed."
+                        )
+
+
+
+                    # Batch-level model performance analytics
+                    st.divider()
+                    st.subheader("Batch Model Performance")
+
+                    if "actual_churn" in result_df.columns:
+
+                        evaluation_df = result_df.dropna(
+                            subset=["actual_churn"]
+                        ).copy()
+
+                        evaluation_df["actual_churn"] = (
+                            evaluation_df["actual_churn"].astype(str).str.strip()
+                        )
+
+                        evaluation_df["predicted_churn"] = (
+                            evaluation_df["predicted_churn"].astype(str).str.strip()
+                        )
+
+                        evaluation_df = evaluation_df[
+                            evaluation_df["actual_churn"].isin(["Yes", "No"])
+                            & evaluation_df["predicted_churn"].isin(["Yes", "No"])
+                        ]
+
+                        if not evaluation_df.empty:
+
+                            y_true = evaluation_df["actual_churn"]
+                            y_pred = evaluation_df["predicted_churn"]
+
+                            accuracy = accuracy_score(y_true, y_pred)
+                            precision = precision_score(
+                                y_true, y_pred, pos_label="Yes", zero_division=0
+                            )
+                            recall = recall_score(
+                                y_true, y_pred, pos_label="Yes", zero_division=0
+                            )
+                            f1 = f1_score(
+                                y_true, y_pred, pos_label="Yes", zero_division=0
+                            )
+
+                            tn, fp, fn, tp = confusion_matrix(
+                                y_true, y_pred, labels=["No", "Yes"]
+                            ).ravel()
+
+                            specificity = tn / (tn + fp) if (tn + fp) else 0
+
+                            col1, col2, col3 = st.columns(3)
+                            col1.metric("Accuracy", f"{accuracy:.2%}")
+                            col2.metric("Precision", f"{precision:.2%}")
+                            col3.metric("Recall", f"{recall:.2%}")
+
+                            col4, col5, col6 = st.columns(3)
+                            col4.metric("F1-Score", f"{f1:.2%}")
+                            col5.metric("Specificity", f"{specificity:.2%}")
+                            col6.metric(
+                                "Evaluated Records",
+                                f"{len(evaluation_df):,}"
+                            )
+
+                            # Confusion Matrix
+                            st.write("### Confusion Matrix")
+
+                            cm_df = pd.DataFrame(
+                                [[tn, fp], [fn, tp]],
+                                index=["Actual No", "Actual Yes"],
+                                columns=["Predicted No", "Predicted Yes"]
+                            )
+
+                            st.dataframe(cm_df, use_container_width=True)
+
+                            st.caption(
+                                f"True Negatives: {tn} | False Positives: {fp} | "
+                                f"False Negatives: {fn} | True Positives: {tp}"
+                            )
+
+                            # ROC-AUC
+                            if (
+                                y_true.nunique() == 2
+                                and "churn_probability" in evaluation_df.columns
+                            ):
+                                probabilities = (
+                                    pd.to_numeric(
+                                        evaluation_df["churn_probability"],
+                                        errors="coerce"
+                                    ) / 100
+                                )
+
+                                valid = probabilities.notna()
+
+                                if valid.sum() > 0:
+                                    auc = roc_auc_score(
+                                        y_true[valid].map({"No": 0, "Yes": 1}),
+                                        probabilities[valid]
+                                    )
+                                    st.metric("ROC-AUC", f"{auc:.4f}")
+
+                            # Classification Report
+                            st.write("### Classification Report")
+
+                            report = classification_report(
+                                y_true,
+                                y_pred,
+                                labels=["No", "Yes"],
+                                target_names=["No Churn", "Churn"],
+                                output_dict=True,
+                                zero_division=0
+                            )
+
+                            report_df = pd.DataFrame(report).transpose()
+
+                            st.dataframe(
+                                report_df.round(4),
+                                use_container_width=True
                             )
 
                         else:
-                            st.error(
-                                f"Could not retrieve batch details: "
-                                f"{details_response.status_code}"
-                            )
+                            st.info("No valid actual labels available for evaluation.")
 
-                       # Stream historical CSV export to a temporary file
-                        if st.button(
-                            "Prepare Historical Batch CSV",
-                            key="prepare_historical_batch_csv"
-                        ):
-                            export_url = (
-                                f"{API_BASE_URL}/batches/"
-                                f"{detail_batch_id}/export"
-                            )
-
-                            try:
-                                with requests.get(
-                                    export_url,
-                                    stream=True,
-                                    timeout=120
-                                ) as response:
-                                    response.raise_for_status()
-
-                                    with tempfile.NamedTemporaryFile(
-                                        mode="wb",
-                                        suffix=".csv",
-                                        delete=False
-                                    ) as temp_file:
-                                        for chunk in response.iter_content(
-                                            chunk_size=64 * 1024
-                                        ):
-                                            if chunk:
-                                                temp_file.write(chunk)
-
-                                        st.session_state[
-                                            "historical_csv_path"
-                                        ] = temp_file.name
-                                        st.session_state[
-                                            "historical_csv_batch_id"
-                                        ] = str(detail_batch_id)
-
-                                st.success("CSV prepared successfully.")
-
-                            except requests.RequestException as exc:
-                                st.error(f"CSV export failed: {exc}")
-
-                        csv_path = st.session_state.get(
-                            "historical_csv_path"
+                    else:
+                        st.info(
+                            "This batch has no actual churn labels. "
+                            "Model performance metrics cannot be calculated."
                         )
 
-                        if (
-                            csv_path
-                            and os.path.exists(csv_path)
-                            and st.session_state.get("historical_csv_batch_id") == str(detail_batch_id)
-                        ):
-                            with open(csv_path, "rb") as csv_file:
-                                st.download_button(
-                                    "Download Historical Batch CSV",
-                                    data=csv_file,
-                                    file_name=(
-                                        f"batch_{detail_batch_id}_predictions.csv"
-                                    ),
-                                    mime="text/csv",
-                                    key="download_historical_batch"
-                                )
-                    else:
-                        st.info("No batches available for inspection.")
 
+                    # ============================================================
+        # BATCH HISTORY & HISTORICAL ANALYTICS
+        # ============================================================
 
+        st.divider()
+        st.header("Batch History & Historical Analytics")
 
-                else:
-                    st.info(
-                        "Select at least one batch with available results."
-                    )
-
-            else:
-                st.info("No historical batches found yet.")
-
-        else:
-            st.error(
-                f"Could not retrieve batch history: "
-                f"{history_response.status_code}"
+        try:
+            history_response = requests.get(
+                f"{API_BASE_URL}/batches",
+                timeout=30
             )
 
-    except requests.RequestException as e:
-        st.error(f"Historical analytics API error: {e}")
+            if history_response.ok:
 
-    except Exception as e:
-       st.exception(e)
+                history = history_response.json().get("batches", [])
+
+                if history:
+
+                    history_df = pd.DataFrame(history)
+
+                    st.subheader("Batch History")
+
+                    st.caption(
+                        f"Total historical batches: {len(history_df)}"
+                    )
+
+                    st.dataframe(
+                        history_df[
+                            [
+                                "filename",
+                                "total_records",
+                                "processed_records",
+                                "failed_records",
+                                "status",
+                                "created_at"
+                            ]
+                        ],
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    # Select batches for comparison
+                    batch_options = {}
+
+                    for batch in history:
+                        batch_id = batch["batch_id"]
+                        label = (
+                            f"{batch['filename']} "
+                            f"[{batch_id[:8]}]"
+                        )
+                        batch_options[label] = batch
+
+                    labels = list(batch_options.keys())
+
+                    selected_labels = st.multiselect(
+                        "Select batches to compare",
+                        options=labels,
+                        default=labels[:min(5, len(labels))],
+                        key="historical_batch_selection"
+                    )
+
+
+                    comparison_rows = []
+                    trend_rows = []
+                    batch_frames = {}
+
+                    for label in selected_labels:
+
+                        batch = batch_options[label]
+                        batch_id = batch["batch_id"]
+
+                        analytics_response = requests.get(
+                            f"{API_BASE_URL}/batches/{batch_id}/analytics",
+                            timeout=60
+                        )
+
+                        if not analytics_response.ok:
+                            st.warning(
+                                f"Could not retrieve analytics for {label}: "
+                                f"{analytics_response.status_code}"
+                            )
+                            continue
+
+                        analytics = analytics_response.json()
+
+                        if analytics.get("status") != "success":
+                            st.warning(f"Invalid analytics response for {label}")
+                            continue
+
+                        metrics = analytics.get("metrics", {})
+
+                        comparison_rows.append({
+                            "Batch": label,
+                            "Records": analytics.get("total_records", 0),
+                            "Evaluated Records": analytics.get("evaluated_records", 0),
+                            "Accuracy": metrics.get("Accuracy"),
+                            "Precision": metrics.get("Precision"),
+                            "Recall": metrics.get("Recall"),
+                            "F1-Score": metrics.get("F1-Score"),
+                            "Specificity": metrics.get("Specificity"),
+                            "ROC-AUC": metrics.get("ROC-AUC"),
+                        })
+
+                        trend_rows.append({
+                            "Batch": label,
+                            "Batch Date": batch["created_at"],
+                            "Actual Churn Rate": analytics.get("actual_churn_rate"),
+                            "Predicted Churn Rate": analytics.get("predicted_churn_rate"),
+                        })
+
+
+                    # Batch comparison
+                    if comparison_rows:
+
+                        st.divider()
+                        st.subheader("Batch Performance Comparison")
+
+                        comparison_df = pd.DataFrame(comparison_rows)
+
+                        st.dataframe(
+                            comparison_df.round(4),
+                            use_container_width=True,
+                            hide_index=True
+                        )
+
+                        st.caption(
+                            "Performance metrics are calculated only for "
+                            "records with valid actual churn labels."
+                        )
+
+                        # Performance trends
+                        trend_df = pd.DataFrame(trend_rows)
+
+                        trend_df["Batch Date"] = pd.to_datetime(
+                            trend_df["Batch Date"],
+                            errors="coerce",
+                            utc=True
+                        )
+
+                        trend_df = trend_df.dropna(
+                            subset=["Batch Date"]
+                        ).sort_values("Batch Date")
+
+                        st.divider()
+                        st.subheader("Historical Churn Trends")
+
+                        if not trend_df.empty:
+
+                            st.write("Actual vs Predicted Churn Rate")
+
+                            st.line_chart(
+                                trend_df.set_index("Batch Date")[
+                                    [
+                                        "Actual Churn Rate",
+                                        "Predicted Churn Rate"
+                                    ]
+                                ]
+                            )
+                        # Individual historical batch inspection
+                        st.divider()
+                        st.subheader("Historical Batch Inspection")
+
+                        if selected_labels:
+
+                            detail_label = st.selectbox(
+                                "Choose a batch to inspect",
+                                options=selected_labels,
+                                key="historical_batch_detail"
+                            )
+
+                            detail_batch = batch_options[detail_label]
+                            detail_batch_id = detail_batch["batch_id"]
+
+                            page_size = 100
+
+                            total_detail_records = int(
+                                detail_batch.get("processed_records", 0)
+                            )
+
+                            total_pages = max(
+                                1,
+                                (total_detail_records + page_size - 1) // page_size
+                            )
+
+                            page_number = st.number_input(
+                                "Page",
+                                min_value=1,
+                                max_value=total_pages,
+                                value=1,
+                                step=1,
+                                key=f"historical_page_{detail_batch_id}"
+                            )
+
+                            offset = (page_number - 1) * page_size
+
+                            details_response = requests.get(
+                                f"{API_BASE_URL}/batches/{detail_batch_id}/results",
+                                params={
+                                    "limit": page_size,
+                                    "offset": offset
+                                },
+                                timeout=60
+                            )
+
+                            if details_response.ok:
+
+                                details = details_response.json()
+                                detail_records = details.get("results", [])
+
+                                st.caption(
+                                    f"Showing records {offset + 1:,}–"
+                                    f"{offset + len(detail_records):,} "
+                                    f"of {details.get('total_records', 0):,}"
+                                )
+
+                                if detail_records:
+                                    detail_df = pd.DataFrame(detail_records)
+
+                                    st.dataframe(
+                                        detail_df,
+                                        use_container_width=True,
+                                        hide_index=True
+                                    )
+                                else:
+                                    st.info("No records available on this page.")
+
+                                st.caption(
+                                    "Use the paginated table to inspect records. "
+                                    "CSV export will be handled separately."
+                                )
+
+                            else:
+                                st.error(
+                                    f"Could not retrieve batch details: "
+                                    f"{details_response.status_code}"
+                                )
+
+                        # Stream historical CSV export to a temporary file
+                            if st.button(
+                                "Prepare Historical Batch CSV",
+                                key="prepare_historical_batch_csv"
+                            ):
+                                export_url = (
+                                    f"{API_BASE_URL}/batches/"
+                                    f"{detail_batch_id}/export"
+                                )
+
+                                try:
+                                    with requests.get(
+                                        export_url,
+                                        stream=True,
+                                        timeout=120
+                                    ) as response:
+                                        response.raise_for_status()
+
+                                        with tempfile.NamedTemporaryFile(
+                                            mode="wb",
+                                            suffix=".csv",
+                                            delete=False
+                                        ) as temp_file:
+                                            for chunk in response.iter_content(
+                                                chunk_size=64 * 1024
+                                            ):
+                                                if chunk:
+                                                    temp_file.write(chunk)
+
+                                            st.session_state[
+                                                "historical_csv_path"
+                                            ] = temp_file.name
+                                            st.session_state[
+                                                "historical_csv_batch_id"
+                                            ] = str(detail_batch_id)
+
+                                    st.success("CSV prepared successfully.")
+
+                                except requests.RequestException as exc:
+                                    st.error(f"CSV export failed: {exc}")
+
+                            csv_path = st.session_state.get(
+                                "historical_csv_path"
+                            )
+
+                            if (
+                                csv_path
+                                and os.path.exists(csv_path)
+                                and st.session_state.get("historical_csv_batch_id") == str(detail_batch_id)
+                            ):
+                                with open(csv_path, "rb") as csv_file:
+                                    st.download_button(
+                                        "Download Historical Batch CSV",
+                                        data=csv_file,
+                                        file_name=(
+                                            f"batch_{detail_batch_id}_predictions.csv"
+                                        ),
+                                        mime="text/csv",
+                                        key="download_historical_batch"
+                                    )
+                        else:
+                            st.info("No batches available for inspection.")
+
+
+
+                    else:
+                        st.info(
+                            "Select at least one batch with available results."
+                        )
+
+                else:
+                    st.info("No historical batches found yet.")
+
+            else:
+                st.error(
+                    f"Could not retrieve batch history: "
+                    f"{history_response.status_code}"
+                )
+
+        except requests.RequestException as e:
+            st.error(f"Historical analytics API error: {e}")
+
+        except Exception as e:
+            st.exception(e)
 
 # ============================================================
 # REAL-TIME KAFKA PREDICTION
