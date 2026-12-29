@@ -148,19 +148,69 @@ Using the Telco Customer Churn dataset containing **7,043 customer records**, th
 
 ### Evaluation Approach
 
-The model was evaluated on a stratified held-out test set.
+The model was evaluated using a stratified 80:20 train-test split
+with random state 42.
 
-- **Accuracy:** Overall proportion of correctly classified customers.
-- **ROC-AUC:** Measures the model's ability to distinguish churn and non-churn customers.
-- **Churn Recall:** Measures the proportion of actual churn customers correctly identified.
+- Training records: 5,634
+- Testing records: 1,409
+- Positive class: Yes (Churn)
 
-The model achieves a ROC-AUC of 0.8364, while churn recall of 52.41% indicates scope for improving the identification of customers who actually leave.
+**Key observations:**
+
+- ROC-AUC of 0.8364 indicates good class discrimination.
+- Churn recall of 52.41% means the model identifies approximately
+  52 out of every 100 actual churn customers at the selected
+  classification threshold.
+- The difference between churn precision and recall suggests
+  opportunities for threshold optimization.
+
+These results are from the held-out test dataset, not live
+production monitoring.
+
+---
+## System Architecture
+
+The application uses a containerized architecture. FastAPI handles REST requests and publishes real-time prediction events to Kafka. An independent Kafka consumer performs model inference and stores prediction results in PostgreSQL.
+
+### Architecture Overview
+
+```mermaid
+flowchart TD
+    A[Customer Data] --> B[Streamlit Application]
+
+    B --> C{Prediction Mode}
+
+    C -->|Real-Time| D[FastAPI Backend]
+    C -->|Batch CSV| E[Batch Processing]
+
+    D -->|Publish Event| F[Apache Kafka]
+    F --> G[Kafka Consumer]
+
+    G --> H[Random Forest Inference]
+    E --> H
+
+    H --> I[PostgreSQL Database]
+    I --> J[Prediction Results]
+
+    B --> K[Customer Analytics Dashboard]
+```
+
+### Docker Compose Services
+
+| Service | Responsibility |
+|---|---|
+| Frontend | Streamlit user interface |
+| Backend | FastAPI REST API and Kafka producer |
+| Consumer | Kafka event consumption and ML inference |
+| Kafka | Event streaming |
+| Zookeeper | Kafka coordination |
+| Database | PostgreSQL persistence |
 
 ---
 
-## System Architecture
+## Application Workflows
 
-The application uses a containerized architecture with separate services for the frontend, API, Kafka producer workflow, consumer, database, and Kafka infrastructure.
+### 1. Real-Time Prediction Workflow
 
 ```mermaid
 sequenceDiagram
@@ -178,29 +228,12 @@ sequenceDiagram
     K->>C: Deliver event
     C->>C: Run ML inference
     C->>DB: Persist prediction result
-    loop Until completed or failed
-        UI->>API: GET /events/{event_id}
-        API->>DB: Retrieve event status
-        DB-->>API: Return event status
-        API-->>UI: Return status and result
-    end
-    UI-->>U: Display prediction
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant UI as Streamlit
-    participant API as FastAPI
-    participant K as Kafka
-    participant C as Consumer
-    participant DB as PostgreSQL
 
-    U->>UI: Submit customer details
-    UI->>API: Send prediction request
-    API->>K: Publish prediction event
-    K->>C: Deliver event
-    C->>C: Run ML inference
-    C->>DB: Store prediction
-    DB-->>UI: Persisted result available
+    loop Poll until completed or failed
+        UI->>API: GET /events/{event_id}
+        API-->>UI: Return event status and result
+    end
+
     UI-->>U: Display prediction
 ```
 
@@ -211,15 +244,15 @@ sequenceDiagram
 3. Process records in chunks.
 4. Apply the trained preprocessing and prediction pipeline.
 5. Generate churn predictions.
-6. Paginated historical batch-result inspection (100 records per page).
-7. CSV export of batch prediction results.
+6. Inspect historical batch results with pagination (100 records per page).
+7. Export batch prediction results as CSV.
 
 ### 3. Customer Analytics Workflow
 
 1. Retrieve customer and prediction information.
 2. Explore churn distribution.
-3. Analyze customer characteristics.
-4. View churn-related insights through dashboard visualizations.
+3. Analyze customer characteristics and churn-associated factors.
+4. View insights through interactive dashboard visualizations.
 
 ---
 
@@ -248,10 +281,13 @@ project/
 │
 ├── backend/
 │   ├── database/
+│   │   ├── __init__.py
 │   │   ├── connection.py
 │   │   └── models.py
 │   ├── services/
+│   │   ├── __init__.py
 │   │   └── batch_prediction.py
+│   ├── __init__.py
 │   └── main.py
 │
 ├── consumer/
@@ -260,7 +296,6 @@ project/
 ├── frontend/
 │   ├── sample_customer_churn.csv
 │   └── streamlit_app.py
-│
 │
 ├── models/
 │   └── churn_pipeline.pkl
@@ -277,7 +312,6 @@ project/
 │
 ├── src/
 │   └── train.py
-│
 │
 ├── cert/
 │   └── ca.pem
@@ -410,8 +444,6 @@ docker compose down -v
 - Automated model retraining.
 - Improved churn recall through threshold optimization and class-imbalance analysis.
 - Enhanced business intelligence and customer retention insights.
-
----
 
 ---
 
