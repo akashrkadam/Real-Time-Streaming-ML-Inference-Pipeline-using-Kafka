@@ -1,242 +1,420 @@
-# 🚀 Real-Time Customer Churn Prediction System
+﻿# Customer Intelligence & Churn Analytics Platform
 
-A cloud-native **Real-Time Streaming Machine Learning System** that predicts customer churn using **Apache Kafka**, **FastAPI**, **Streamlit**, **Docker**, and **Scikit-learn**.
+**End-to-End Customer Churn Prediction, Analytics & Real-Time ML Inference**
 
-Unlike traditional ML applications that perform direct synchronous predictions, this project implements an **event-driven producer-consumer architecture** with a managed **Aiven Cloud Kafka Cluster** for asynchronous real-time inference.
+[![Live Application](https://img.shields.io/badge/Live%20Application-Visit%20App-2ea44f?style=for-the-badge)](https://customer-churn-prediction-fullstack-mlops.onrender.com)
+[![GitHub](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github)](https://github.com/akashrkadam/Real-Time-Streaming-ML-Inference-Pipeline-using-Kafka)
+
+![Python](https://img.shields.io/badge/Python-3.x-blue?logo=python)
+![Scikit-learn](https://img.shields.io/badge/Scikit--learn-Machine%20Learning-orange?logo=scikitlearn)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi)
+![Streamlit](https://img.shields.io/badge/Streamlit-Frontend-FF4B4B?logo=streamlit)
+![Apache Kafka](https://img.shields.io/badge/Apache%20Kafka-Streaming-231F20?logo=apachekafka)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql)
+![Docker](https://img.shields.io/badge/Docker-Containerization-2496ED?logo=docker)
+
+---
+## Navigation
+
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Machine Learning Performance](#machine-learning-performance)
+- [System Architecture](#system-architecture)
+- [Application Workflows](#application-workflows)
+- [Technology Stack](#technology-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Accessing the Application](#accessing-the-application)
+- [Future Improvements](#future-improvements)
 
 ---
 
-## 🌐 Live Demo
-🚀 **[Launch Live Application](https://customer-churn-prediction-fullstack-mlops.onrender.com)**
+## Overview
 
-[![Live Demo](https://img.shields.io/badge/Live-Demo-success?style=for-the-badge)](https://customer-churn-prediction-fullstack-mlops.onrender.com)
+Customer Intelligence & Churn Analytics Platform is an end-to-end Data Science and Machine Learning application designed to predict customer churn and provide insights into customer behavior.
+
+The platform combines a Random Forest classification pipeline with real-time event streaming, batch CSV prediction, REST APIs, and persistent PostgreSQL storage.
+
+Using the Telco Customer Churn dataset containing **7,043 customer records**, the project develops a predictive model and integrates it into an application for customer-level predictions and churn analytics.
+
+### Project Objectives
+
+- Develop and evaluate a customer churn classification model.
+- Identify customers with a higher likelihood of churn.
+- Support individual and batch prediction workflows.
+- Process prediction events using Apache Kafka.
+- Persist customer and prediction records in PostgreSQL.
+- Present customer churn insights through an interactive dashboard.
+
+## Key Features
+
+<details>
+<summary><strong>1. Machine Learning & Predictive Analytics</strong></summary>
+
+- Random Forest classification model.
+- Data preprocessing and feature transformation.
+- Missing-value imputation using training data.
+- Categorical encoding using OneHotEncoder.
+- Numerical feature scaling using StandardScaler.
+- Evaluation using accuracy, ROC-AUC, classification report, and churn recall.
+
+</details>
+
+<details>
+<summary><strong>2. Real-Time ML Inference</strong></summary>
+
+- FastAPI-based prediction backend.
+- Kafka-based event streaming.
+- Independent Kafka consumer.
+- Model inference through the consumer workflow.
+- PostgreSQL persistence of prediction results.
+
+</details>
+
+<details>
+<summary><strong>3. Batch CSV Prediction</strong></summary>
+
+- Upload customer records through CSV files.
+- Process records in chunks.
+- Generate predictions for multiple customers.
+- Paginated prediction results.
+- Download prediction outputs as CSV.
+
+</details>
+
+<details>
+<summary><strong>4. Customer Churn Analytics</strong></summary>
+
+- Customer churn distribution.
+- Analysis of customer characteristics.
+- Churn driver visualizations.
+- Interactive dashboard for exploring customer information.
+
+</details>
+
+<details>
+<summary><strong>5. Database & Deployment</strong></summary>
+
+- PostgreSQL for persistent storage.
+- SQLAlchemy database integration.
+- Alembic database migrations.
+- Docker Compose multi-service environment.
+- Render deployment of the web application.
+
+</details>
 
 ---
 
-## 📌 Project Overview
+## Machine Learning Performance
 
-This project predicts whether a telecom customer is likely to churn based on their subscription and usage information.
+### Dataset Overview
 
-The system streams incoming customer records through a cloud-hosted Kafka cluster, where they are processed asynchronously by a dedicated consumer service that performs machine learning inference in real time.
+| Property            | Details                  |
+| ------------------- | ------------------------ |
+| Dataset             | Telco Customer Churn     |
+| Total records       | 7,043                    |
+| Target variable     | Churn                    |
+| Problem type        | Binary Classification    |
+| Training-test split | 80:20                    |
+| Random state        | 42                       |
+| Algorithm           | Random Forest Classifier |
+
+### Model Configuration
+
+| Parameter                |          Value |
+| ------------------------ | -------------: |
+| Number of estimators     |            200 |
+| Maximum tree depth       |             10 |
+| Missing-value imputation |         Median |
+| Categorical encoding     |  OneHotEncoder |
+| Numerical scaling        | StandardScaler |
+
+### Evaluation Results
+
+| Metric       |      Score |
+| ------------ | ---------: |
+| Accuracy     | **80.20%** |
+| ROC-AUC      | **0.8364** |
+| Churn Recall | **52.41%** |
+
+### Classification Report
+
+| Class            | Precision | Recall | F1-score | Support |
+| ---------------- | --------: | -----: | -------: | ------: |
+| No Churn         |      0.84 |   0.90 |     0.87 |   1,035 |
+| Churn            |      0.66 |   0.52 |     0.58 |     374 |
+| Macro Average    |      0.75 |   0.71 |     0.73 |   1,409 |
+| Weighted Average |      0.79 |   0.80 |     0.79 |   1,409 |
+
+### Evaluation Approach
+
+The model was evaluated on a stratified held-out test set.
+
+- **Accuracy:** Overall proportion of correctly classified customers.
+- **ROC-AUC:** Measures the model's ability to distinguish churn and non-churn customers.
+- **Churn Recall:** Measures the proportion of actual churn customers correctly identified.
+
+The model achieves a ROC-AUC of 0.8364, while churn recall of 52.41% indicates scope for improving the identification of customers who actually leave.
 
 ---
 
-## 🏗️ System Architecture
+## System Architecture
 
-```text
-┌─────────────────┐
-│  Streamlit UI   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ FastAPI Backend │
-│ (Kafka Producer)│
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Aiven Cloud     │
-│ Kafka Cluster   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Kafka Consumer  │
-│ ML Inference    │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Live Prediction │
-│ Results         │
-└─────────────────┘
+The application uses a containerized architecture with separate services for the frontend, API, Kafka producer workflow, consumer, database, and Kafka infrastructure.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant UI as Streamlit
+    participant API as FastAPI
+    participant K as Kafka
+    participant C as Kafka Consumer
+    participant DB as PostgreSQL
+
+    U->>UI: Submit customer details
+    UI->>API: POST /predict
+    API->>K: Publish prediction event
+    API-->>UI: Return event ID
+    K->>C: Deliver event
+    C->>C: Run ML inference
+    C->>DB: Persist prediction result
+    loop Until completed or failed
+        UI->>API: GET /events/{event_id}
+        API->>DB: Retrieve event status
+        DB-->>API: Return event status
+        API-->>UI: Return status and result
+    end
+    UI-->>U: Display prediction
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant UI as Streamlit
+    participant API as FastAPI
+    participant K as Kafka
+    participant C as Consumer
+    participant DB as PostgreSQL
+
+    U->>UI: Submit customer details
+    UI->>API: Send prediction request
+    API->>K: Publish prediction event
+    K->>C: Deliver event
+    C->>C: Run ML inference
+    C->>DB: Store prediction
+    DB-->>UI: Persisted result available
+    UI-->>U: Display prediction
 ```
 
----
+### 2. Batch Prediction Workflow
 
-## ⚡ Workflow
+1. Upload a customer CSV file.
+2. Validate the uploaded dataset.
+3. Process records in chunks.
+4. Apply the trained preprocessing and prediction pipeline.
+5. Generate churn predictions.
+6. Paginated historical batch-result inspection (100 records per page).
+7. CSV export of batch prediction results.
 
-### 1️⃣ Data Ingestion
+### 3. Customer Analytics Workflow
 
-* User enters customer details through the Streamlit UI.
-* FastAPI receives the customer data through REST APIs.
-
-### 2️⃣ Event Streaming
-
-* FastAPI acts as a Kafka Producer.
-* Customer records are serialized and published to the Kafka topic.
-
-### 3️⃣ Real-Time Processing
-
-* Kafka Consumer continuously listens for incoming events.
-* The trained Machine Learning pipeline performs churn prediction.
-
-### 4️⃣ Live Result Updates
-
-* Prediction results are updated in real time.
-* Streamlit automatically refreshes and displays the latest inference result.
+1. Retrieve customer and prediction information.
+2. Explore churn distribution.
+3. Analyze customer characteristics.
+4. View churn-related insights through dashboard visualizations.
 
 ---
 
-## 🛠️ Tech Stack
+## Technology Stack
 
-### Machine Learning
-
-* Scikit-learn
-* Pandas
-* NumPy
-* Joblib
-
-### Backend
-
-* FastAPI
-* Uvicorn
-
-### Frontend
-
-* Streamlit
-
-### Streaming Infrastructure
-
-* Apache Kafka
-* Kafka Producer
-* Kafka Consumer
-* Aiven Cloud Kafka
-
-### DevOps & Deployment
-
-* Docker
-* Render
-* GitHub
+| Category          | Technologies                |
+| ----------------- | --------------------------- |
+| Programming       | Python                      |
+| Data Manipulation | Pandas, NumPy               |
+| Machine Learning  | Scikit-learn, Random Forest |
+| Backend           | FastAPI                     |
+| Frontend          | Streamlit                   |
+| Event Streaming   | Apache Kafka                |
+| Database          | PostgreSQL                  |
+| ORM & Migrations  | SQLAlchemy, Alembic         |
+| Containerization  | Docker, Docker Compose      |
+| Deployment        | Render                      |
+| Version Control   | Git, GitHub                 |
 
 ---
 
-## ✨ Key Features
-
-✅ Real-Time Streaming Inference
-
-✅ Event-Driven Architecture
-
-✅ Cloud Kafka Integration
-
-✅ Producer-Consumer Pattern
-
-✅ Dockerized Deployment
-
-✅ Live Prediction Updates
-
-✅ Scalable ML Pipeline
-
-✅ REST API Integration
-
----
-
-## 📂 Project Structure
+## Project Structure
 
 ```text
-Customer_Churn_Streaming_Project/
+project/
 │
 ├── backend/
-│   └──  main.py  
-│
-├── frontend/
-│   └── streamlit_app.py
+│   ├── database/
+│   │   ├── connection.py
+│   │   └── models.py
+│   ├── services/
+│   │   └── batch_prediction.py
+│   └── main.py
 │
 ├── consumer/
 │   └── consumer.py
 │
+├── frontend/
+│   ├── sample_customer_churn.csv
+│   └── streamlit_app.py
+│
+│
 ├── models/
 │   └── churn_pipeline.pkl
+│
+├── migrations/
+│   ├── versions/
+│   │   ├── 0001_initial_schema.py
+│   │   └── 0002_kafka_event_metrics.py
+│   ├── env.py
+│   └── script.py.mako
+│
+├── scripts/
+│   └── check_db.py
 │
 ├── src/
 │   └── train.py
 │
-├── requirements.txt
+│
+├── cert/
+│   └── ca.pem
+│
+├── .dockerignore
+├── .env.example
+├── .gitattributes
+├── .gitignore
+├── alembic.ini
+├── docker-compose.yml
 ├── Dockerfile
+├── requirements.txt
 ├── start.sh
-└── README.md
-```
-
+├── README.md
+└── README_DATABASE.md
 ---
 
-## 🤖 Machine Learning Pipeline
+## Getting Started
 
-The churn prediction model is trained using customer demographic and service usage features such as:
+### Prerequisites
 
-* Gender
-* Senior Citizen
-* Contract Type
-* Internet Service
-* Monthly Charges
-* Total Charges
-* Tenure
-* Payment Method
-* Online Services
+Make sure you have the following installed:
 
-The trained preprocessing and prediction pipeline is serialized using Joblib and used for real-time inference.
+- Git
+- Docker Desktop
+- Docker Compose
 
----
-
-## 🚀 Running Locally
-
-### Clone Repository
+### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/MrAkash/End-to-End-MLOps-Pipeline-for-Real-Time-Streaming-Inference.git
-cd End-to-End-MLOps-Pipeline-for-Real-Time-Streaming-Inference
+git clone https://github.com/akashrkadam/Real-Time-Streaming-ML-Inference-Pipeline-using-Kafka.git
+
+cd Real-Time-Streaming-ML-Inference-Pipeline-using-Kafka
 ```
 
-### Install Dependencies
+### 2. Configure Environment Variables
+
+Create a local `.env` file from the example:
 
 ```bash
-pip install -r requirements.txt
+cp .env.example .env
 ```
 
-### Run Application
+The example configuration includes:
+
+```env
+POSTGRES_DB=churn_db
+POSTGRES_USER=churn_user
+POSTGRES_PASSWORD=change_me_locally
+
+KAFKA_USERNAME=
+KAFKA_PASSWORD=
+
+MODEL_VERSION=rf-200-v1
+MODEL_NAME=RandomForestClassifier
+```
+
+For local Docker Kafka, the optional Kafka cloud credentials can remain blank.
+
+Replace the example database password with a secure local value when needed.
+
+**Important:** Never commit your actual `.env` file or credentials to GitHub.
+
+### 3. Build and Start the Services
 
 ```bash
-bash start.sh
+docker compose up --build -d
 ```
 
-### Open Browser
+This starts the application services defined in Docker Compose.
 
-```text
-http://localhost:8501
+### 4. Verify Running Containers
+
+```bash
+docker compose ps
+```
+
+### 5. View Service Logs
+
+```bash
+docker compose logs -f
 ```
 
 ---
 
-## 📈 Future Enhancements
+## Accessing the Application
 
-* 🔹 Redis for result caching
-* 🔹 PostgreSQL for prediction history
-* 🔹 MLflow for experiment tracking
-* 🔹 Kubernetes deployment
-* 🔹 CI/CD Automation
-* 🔹 Real-time monitoring dashboard
+Once the services are running, access the local application through these endpoints:
+
+| Service                       | URL                                                      |
+| ----------------------------- | -------------------------------------------------------- |
+| Streamlit Application         | [http://localhost:8501](http://localhost:8501)           |
+| FastAPI Backend               | [http://localhost:8000](http://localhost:8000)           |
+| FastAPI Swagger Documentation | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| PostgreSQL                    | `localhost:5433`                                         |
+| Kafka                         | `localhost:9092`                                         |
+
+### Stop the Application
+
+```bash
+docker compose down
+```
+
+To remove containers and the associated local PostgreSQL volume:
+
+```bash
+docker compose down -v
+```
+
+> **Warning:** The `-v` option deletes the associated local database volume and its stored data.
 
 ---
 
-## 💡 Learning Outcomes
+## Project Documentation & Links
 
-Through this project, I gained hands-on experience with:
-
-* Event-Driven System Design
-* Real-Time Streaming Architectures
-* Apache Kafka Fundamentals
-* Producer-Consumer Communication
-* Cloud-Based Messaging Systems
-* End-to-End MLOps Workflows
-* Dockerized Deployments
-* Full-Stack Machine Learning Applications
+| Resource               | Link                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| Live Application       | [Open Application](https://customer-churn-prediction-fullstack-mlops.onrender.com)                       |
+| GitHub Repository      | [View Source Code](https://github.com/akashrkadam/Real-Time-Streaming-ML-Inference-Pipeline-using-Kafka) |
+| API Documentation      | [Open Local Swagger Docs](http://localhost:8000/docs)                                                    |
+| Database Documentation | `README_DATABASE.md`                                                                                     |
 
 ---
 
-## 👨‍💻 Author
+## Future Improvements
 
-### Akash Kadam
+- Explainable AI using SHAP.
+- Advanced customer segmentation.
+- Model monitoring and data drift detection.
+- Automated model retraining.
+- Improved churn recall through threshold optimization and class-imbalance analysis.
+- Enhanced business intelligence and customer retention insights.
 
-🔗 GitHub: https://github.com/MrAkash
+---
 
-⭐ If you found this project helpful, consider giving it a star!
+---
+
+**Built with Python, Machine Learning, Kafka & Data Analytics.**
+
+*Customer Intelligence & Churn Analytics Platform*

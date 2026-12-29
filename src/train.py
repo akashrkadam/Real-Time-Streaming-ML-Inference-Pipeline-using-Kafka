@@ -8,8 +8,8 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, classification_report
-
+from sklearn.metrics import accuracy_score, classification_report, roc_auc_score, recall_score
+from sklearn.impute import SimpleImputer
 
 # Load dataset
 
@@ -22,7 +22,6 @@ df.drop(columns=["customerID"], inplace=True)
 # Handle TotalCharges
 
 df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
-df["TotalCharges"] = df["TotalCharges"].fillna(df["TotalCharges"].median())
 
 # Features and target
 
@@ -45,7 +44,10 @@ preprocessor = ColumnTransformer(
         ),
         (
             "num",
-            StandardScaler(),
+             Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("scaler", StandardScaler())
+            ]),
             numerical_cols
         )
     ]
@@ -85,7 +87,9 @@ pipeline.fit(X_train, y_train)
 # Predict
 
 y_pred = pipeline.predict(X_test)
-
+y_prob = pipeline.predict_proba(X_test)[
+    :, list(pipeline.classes_).index("Yes")
+]
 # Accuracy
 
 accuracy = accuracy_score(y_test, y_pred)
@@ -95,6 +99,11 @@ print(f"Accuracy: {accuracy:.4f}")
 print("Classification Report:")
 print(classification_report(y_test, y_pred))
 
+roc_auc = roc_auc_score(y_test == "Yes", y_prob)
+churn_recall = recall_score(y_test, y_pred, pos_label="Yes")
+
+print(f"ROC-AUC: {roc_auc:.4f}")
+print(f"Churn Recall: {churn_recall:.4f}")
 # Save model
 
 # Replace joblib.dump(pipeline, "models/churn_pipeline.pkl") with:

@@ -37,3 +37,11 @@ data/*.csv
 *.log
 build/
 dist/
+# Temporary batch exports and test files
+batch_*_predictions.csv
+batch_export_*.csv
+data/batch_test.csv
+data/test_batch_*.csv
+
+# Backup files
+*_backup.py
